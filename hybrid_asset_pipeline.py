@@ -491,3 +491,11 @@ def _render_views(glb_path: Path, output: Path) -> dict:
         else:
             fallback["pyrender_error"] = f"{type(pyrender_error).__name__}: {pyrender_error}"
         return fallback
+
+
+def _renderer_available() -> bool:
+    try:
+        import vlm_evaluation
+        return vlm_evaluation.renderer_available()
+    except Exception:
+        return False
