@@ -859,3 +859,54 @@ Os resultados ficam em projects/<project_id>/processing/ e são retornados como 
 - A geração de LOD pode falhar quando o backend de simplificação não está instalado. O erro é informado.
 - A validação GLB verifica estrutura e recursos após reimportação; não garante renderização pixel a pixel idêntica em todas as engines nem comprova o comportamento de colisão Rapier.
 - Estes módulos não integram SAM/SAM2, GroundingDINO, calibração automática de câmeras nem inferência real de reconstrução.
+
+
+## Interactive 3D mask editor and GroundingDINO + SAM2
+
+The viewer now provides an interactive face-level mask editor:
+
+- Raycast selection of individual mesh faces by mouse click.
+- Add/remove selection with Shift/Alt and Select/Paint/Erase modes.
+- Screen-space brush radius for painting and erasing visible triangles.
+- One-ring contour expansion and contraction.
+- Translucent face overlay in the Three.js viewport; original geometry, UVs and materials are not mutated by the editor.
+- Save a manual selection as semantic face regions against the active hybrid version. Selected mesh node names must correspond to the node names in that hybrid GLB.
+- Text prompt selection (for example, "door", "window", or "roof") using GroundingDINO box detection followed by SAM2 segmentation on six calibrated viewer snapshots. The generated masks are projected through the existing face-ID/depth maps; the user can then correct the region manually.
+
+### AI setup
+
+GroundingDINO and SAM2 are optional local dependencies. Their model weights/configurations are not bundled with the repository. Install the official upstream projects and configure:
+
+- PHOTO2GAME_GROUNDINGDINO_CONFIG
+- PHOTO2GAME_GROUNDINGDINO_CHECKPOINT
+- PHOTO2GAME_SAM2_CONFIG
+- PHOTO2GAME_SAM2_CHECKPOINT
+
+The adapter uses CUDA when PyTorch reports CUDA availability, otherwise CPU. GET /api/hybrid/segmentation/status reports package/configuration readiness. The text-selection endpoint is POST /api/hybrid/segmentation/<pid>/<version>/text-prompt, with prompt, label, min_votes and six PNG fields named image_front, image_back, image_left, image_right, image_top, and image_front_three_quarter.
+
+The viewer captures 768×768 images using camera pose/focal metadata from the semantic face-ID manifest. The same hybrid GLB version must be loaded in the viewer for camera alignment and manual node/face mapping to be valid. Text selection is an initial proposal, not ground truth: inspect the overlay and use the manual brush/contour tools before refining or approving the region. Hidden surfaces are not inferred.
+
+## Editor visual de máscaras 3D e GroundingDINO + SAM2
+
+O viewer agora oferece um editor interativo de máscaras no nível das faces:
+
+- Seleção de faces individuais por raycast com clique do mouse.
+- Adição/remoção com Shift/Alt e modos Selecionar/Pintar/Apagar.
+- Raio de pincel em espaço de tela para pintar e apagar triângulos visíveis.
+- Expansão e contração do contorno por um anel de adjacência.
+- Overlay translúcido das faces selecionadas no viewport Three.js; o editor não altera diretamente a geometria, UVs ou materiais originais.
+- Salvar uma seleção manual como região semântica da versão híbrida ativa. Os nomes dos nós da malha selecionada precisam corresponder aos nomes de nós do GLB híbrido.
+- Seleção por comando de texto (por exemplo, "porta", "janela" ou "telhado"), usando GroundingDINO para detectar caixas e SAM2 para segmentar cada caixa em seis capturas calibradas do viewer. As seis máscaras geradas são projetadas pelos mapas existentes de IDs/profundidade; depois o usuário pode corrigir manualmente a região.
+
+### Configuração da IA
+
+GroundingDINO e SAM2 são dependências locais opcionais; os pesos e arquivos de configuração dos modelos não são incluídos no repositório. Instale os projetos oficiais e configure:
+
+- PHOTO2GAME_GROUNDINGDINO_CONFIG
+- PHOTO2GAME_GROUNDINGDINO_CHECKPOINT
+- PHOTO2GAME_SAM2_CONFIG
+- PHOTO2GAME_SAM2_CHECKPOINT
+
+O adaptador usa CUDA quando o PyTorch detecta CUDA; caso contrário, usa CPU. GET /api/hybrid/segmentation/status informa se os pacotes e configurações estão disponíveis. O endpoint de seleção textual é POST /api/hybrid/segmentation/<pid>/<version>/text-prompt, com prompt, label, min_votes e seis arquivos PNG: image_front, image_back, image_left, image_right, image_top e image_front_three_quarter.
+
+O viewer captura imagens 768×768 usando a posição/focal das câmeras do manifesto de IDs semânticos. A mesma versão do GLB híbrido precisa estar carregada no viewer para que o alinhamento de câmeras e o mapeamento manual de nós/faces sejam válidos. A seleção textual é uma proposta inicial, não uma verdade absoluta: confira o overlay e use o pincel/contorno manual antes de refinar ou aprovar a região. Superfícies ocultas não são inferidas.
