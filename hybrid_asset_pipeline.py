@@ -334,9 +334,10 @@ def review_candidate(project_dir: str | Path, version: str, reference_image: Pat
     if not glb.is_file():
         raise FileNotFoundError("GLB da versão não encontrado.")
     geometry = vlm_evaluation.geometry_metrics(glb)
+    components = vlm_evaluation.component_inventory(glb)
     render = _render_views(glb, version_dir / "views")
     images = [version_dir / "views" / (name + ".png") for name in VIEWS] if render.get("available") else []
-    visual = vlm_evaluation.evaluate_visual(folder, manifest.get("category", "unknown"), images, reference_image)
+    visual = vlm_evaluation.evaluate_visual(folder, manifest.get("category", "unknown"), images, reference_image, components)
     config = vlm_evaluation.get_config(folder)
     mode = config.get("mode", "vlm")
     geometry_ready = bool(geometry.get("valid") and geometry.get("score", 0) >= 70)
@@ -367,7 +368,9 @@ def review_candidate(project_dir: str | Path, version: str, reference_image: Pat
         manifest["reference_path"] = str(reference_image)
     report = {
         "version": version, "mode": mode, "geometry": geometry, "rendering": render,
-        "visual_critic": visual, "comparison": comparison, "approval_ready": approval_ready,
+        "visual_critic": visual, "component_inventory": components,
+        "semantic_refinement_available": bool(components),
+        "comparison": comparison, "approval_ready": approval_ready,
         "evaluated_at": time.time(),
         "limitations": [
             "Métricas geométricas não substituem inspeção visual nem validam todos os defeitos topológicos.",
@@ -386,46 +389,47 @@ def review_candidate(project_dir: str | Path, version: str, reference_image: Pat
 
 
 def refine_candidate(project_dir: str | Path, version: str, corrections: dict) -> dict:
+    """Create an immutable revision changing only explicitly targeted scene nodes."""
     import shutil
     import vlm_evaluation
-    folder = Path(project_dir)
-    source_dir = folder / "hybrid" / version
-    source_manifest = source_dir / "manifest.json"
-    if not source_manifest.is_file():
-        raise FileNotFoundError("Versão de origem não encontrada.")
-    manifest = json.loads(source_manifest.read_text(encoding="utf-8"))
-    operations = corrections.get("operations")
-    if operations is None:
-        operations = ((manifest.get("review") or {}).get("visual_critic") or {}).get("corrections", [])
-    operations = vlm_evaluation.validate_operations(operations)
-    if not operations:
-        raise ValueError("Nenhuma operação de refinamento permitida foi fornecida pela crítica ou pelo usuário.")
-    version_id = f"v{int(time.time() * 1000)}"
-    target_dir = folder / "hybrid" / version_id
-    suffix = 1
+    folder=Path(project_dir); source_dir=folder/"hybrid"/version
+    source_manifest=source_dir/"manifest.json"
+    if not source_manifest.is_file(): raise FileNotFoundError("Versão de origem não encontrada.")
+    manifest=json.loads(source_manifest.read_text(encoding="utf-8"))
+    source_glb=source_dir/"hybrid.glb"
+    if not source_glb.is_file(): raise FileNotFoundError("GLB da versão de origem não encontrado.")
+    operations=corrections.get("operations")
+    if operations is None: operations=((manifest.get("review") or {}).get("visual_critic") or {}).get("corrections",[])
+    operations=vlm_evaluation.validate_operations(operations)
+    if not operations: raise ValueError("Nenhuma operação de refinamento válida foi fornecida.")
+    inventory=vlm_evaluation.component_inventory(source_glb)
+    semantic=[x for x in operations if x["operation"].endswith("_component")]
+    global_ops=[x for x in operations if not x["operation"].endswith("_component")]
+    if semantic and global_ops:
+        raise ValueError("Não misture operações globais e locais na mesma revisão. Execute uma revisão por escopo.")
+    target_dir=folder/"hybrid"/f"v{int(time.time()*1000)}"
+    suffix=1
     while target_dir.exists():
-        version_id = f"v{int(time.time() * 1000) + suffix}"
-        target_dir = folder / "hybrid" / version_id
-        suffix += 1
-    target_dir.mkdir(parents=True, exist_ok=False)
-    source_glb = source_dir / "hybrid.glb"
-    result = vlm_evaluation.apply_operations(source_glb, target_dir / "hybrid.glb", operations)
-    # Keep the procedural and AI candidate artifacts linked without mutating prior versions.
-    for name in ("procedural.glb",):
-        if (source_dir / name).is_file():
-            shutil.copy2(source_dir / name, target_dir / name)
-    refined = {
-        "version": version_id, "category": manifest.get("category", "unknown"),
-        "refined_from": version, "created_at": time.time(),
-        "reference_path": manifest.get("reference_path"),
-        "hybrid_url": f"/projects/{folder.name}/hybrid/{version_id}/hybrid.glb",
-        "hybrid_path": str(target_dir / "hybrid.glb"),
-        "procedural_url": manifest.get("procedural_url"),
-        "candidates": manifest.get("candidates", []),
-        "refinement": result, "corrections": corrections.get("notes", ""),
-        "note": "Nova versão transformada por operações geométricas limitadas; a versão anterior foi preservada. Reavalie antes de aprovar.",
+        target_dir=folder/"hybrid"/f"v{int(time.time()*1000)+suffix}"; suffix+=1
+    version_id=target_dir.name; target_dir.mkdir(parents=True,exist_ok=False)
+    refined_glb=target_dir/"hybrid.glb"
+    if semantic:
+        result=vlm_evaluation.apply_semantic_operations(source_glb,refined_glb,semantic,inventory)
+    else:
+        result=vlm_evaluation.apply_operations(source_glb,refined_glb,global_ops)
+    for name in ("procedural.glb","ai.glb"):
+        if (source_dir/name).is_file(): shutil.copy2(source_dir/name,target_dir/name)
+    reference_path=manifest.get("reference_path")
+    refined={
+        "version":version_id,"category":manifest.get("category","unknown"),"refined_from":version,
+        "created_at":time.time(),"reference_path":reference_path,
+        "hybrid_url":f"/projects/{folder.name}/hybrid/{version_id}/hybrid.glb",
+        "hybrid_path":str(refined_glb),"candidates":manifest.get("candidates",[]),
+        "refinement":result,"refinement_scope":"component_nodes" if semantic else "global",
+        "component_inventory_before":inventory,"corrections":corrections.get("notes",""),
+        "note":"Nova versão imutável. Somente os nós selecionados foram transformados; execute nova crítica e aprovação.",
     }
-    (target_dir / "manifest.json").write_text(json.dumps(refined, ensure_ascii=False, indent=2), encoding="utf-8")
+    (target_dir/"manifest.json").write_text(json.dumps(refined,ensure_ascii=False,indent=2),encoding="utf-8")
     return refined
 
 
