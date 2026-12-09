@@ -1085,12 +1085,22 @@ $('geometry-pcl-run')?.addEventListener('click', async () => {
 async function refreshHybridVlmConfig(){
  const target=$("hybrid-vlm-status");if(!target)return;
  if(!pid||pid==="novo"){target.textContent="Abra um projeto para configurar";return;}
- try{const r=await api("/api/hybrid/vlm/providers/"+pid);$("hybrid-vlm-provider").value=r.selected;$("hybrid-vlm-mode").value=r.mode;
- $("hybrid-vlm-endpoint").value=r.config.endpoint||"";$("hybrid-vlm-model").value=r.config.model||"";$("hybrid-vlm-local-path").value=r.config.local_model_path||"";
+ try{const r=await api("/api/hybrid/vlm/providers/"+pid);window.hybridVlmRegistry=r;$("hybrid-vlm-provider").value=r.selected;$("hybrid-vlm-mode").value=r.mode;
+ const selected=(r.provider_configs||{})[r.selected]||r.config||{};
+ $("hybrid-vlm-endpoint").value=selected.endpoint||"";$("hybrid-vlm-model").value=selected.model||r.providers.find(x=>x.id===r.selected)?.default_model||"";$("hybrid-vlm-local-path").value=selected.local_model_path||"";
  target.textContent="Provedores: "+r.providers.length+" · Selecionado: "+(r.providers.find(x=>x.id===r.selected)?.label||r.selected);
  $("hybrid-vlm-config-result").textContent=r.secret_policy;
  }catch(e){target.textContent="Registro VLM indisponível: "+e.message;}
 }
+$("hybrid-vlm-provider")?.addEventListener("change",()=>{
+ const registry=window.hybridVlmRegistry;if(!registry)return;
+ const id=$("hybrid-vlm-provider").value;
+ const selected=(registry.provider_configs||{})[id]||{};
+ const spec=registry.providers.find(x=>x.id===id)||{};
+ $("hybrid-vlm-endpoint").value=selected.endpoint||"";
+ $("hybrid-vlm-model").value=selected.model||spec.default_model||"";
+ $("hybrid-vlm-local-path").value=selected.local_model_path||"";
+});
 $("hybrid-vlm-save")?.addEventListener("click",async()=>{
  const target=$("hybrid-vlm-config-result"),button=$("hybrid-vlm-save");if(!pid||pid==="novo"){target.textContent="Abra um projeto primeiro.";return;}
  button.disabled=true;target.textContent="Salvando configuração...";
