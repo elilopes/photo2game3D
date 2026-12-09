@@ -208,6 +208,18 @@
       <button id="mapanything-generate" style="width:100%">Reconstruir ambiente com MapAnything</button>
       <div id="mapanything-result" class="muted"></div>
     </section>
+    <section class="ai-model-card">
+      <div class="ai-model-title"><span>AliceVision / Meshroom · Fotogrametria</span><span id="alicevision-check" class="ai-missing">○ Verificando</span></div>
+      <p>Reconstrói ambientes a partir de múltiplas fotografias usando Structure-from-Motion (SfM), mapas de profundidade, densificação, meshing e texturização. O GLB é um candidato independente e não substitui a cena atual.</p>
+      <p id="alicevision-info" class="muted">Requer Meshroom com os binários AliceVision instalados.</p>
+      <label class="ai-enable-row"><input type="checkbox" id="enable-alicevision" checked> Habilitar AliceVision</label>
+      <p class="ai-compute-warning">Fotogrametria exige fotos nítidas, boa sobreposição entre vistas e deslocamento de câmera. O processamento pode consumir muita RAM, VRAM e espaço em disco; GPU NVIDIA recomendada para etapas aceleradas.</p>
+      <label>Fotografias do mesmo ambiente (2 a 100)
+        <input id="alicevision-photos" class="ai-folder-input" type="file" accept="image/*" multiple>
+      </label>
+      <button id="alicevision-generate" style="width:100%">Reconstruir ambiente com AliceVision</button>
+      <div id="alicevision-result" class="muted"></div>
+    </section>
     <h3>Construção de ambientes 3D</h3>
     <section class="ai-model-card">
       <div class="ai-model-title"><span>HunyuanWorld-1</span><span id="hunyuanworld1-check" class="ai-missing">○ Não reconhecido</span></div>
