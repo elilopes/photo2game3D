@@ -112,11 +112,16 @@ def start_job(project_folder: str | Path, image_paths: list[Path]) -> dict:
         raise
     log.close()
     PROCESSES[job_id] = process
-    _write_json(status_path, {
-        "job_id": job_id, "status": "running", "stage": "photogrammetry",
-        "progress": 2, "message": "Meshroom iniciou o pipeline AliceVision.",
-        "image_count": len(image_paths), "pid": process.pid, "log_file": str(log_path),
-    })
+    try:
+        current_status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        current_status = {}
+    current_status.setdefault("status", "running")
+    current_status.setdefault("stage", "photogrammetry")
+    current_status.setdefault("progress", 2)
+    current_status.setdefault("message", "Worker AliceVision iniciado.")
+    current_status.update(pid=process.pid, log_file=str(log_path))
+    _write_json(status_path, current_status)
     return {"job_id": job_id, "status": "running", "image_count": len(image_paths)}
 
 
