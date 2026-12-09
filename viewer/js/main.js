@@ -1212,7 +1212,7 @@ function maskHit(event) {
   scene.traverse(o=>{if(o.isMesh&&!o.userData.maskOverlay&&o.visible&&o.geometry?.attributes?.position)targets.push(o);});
   return maskRaycaster.intersectObjects(targets,false)[0]||null;
 }
-renderer.domElement.addEventListener("pointerup",()=>{if(maskEditorEnabled)orbit.enabled=true;});
+renderer.domElement.addEventListener("pointerup",()=>{orbit.enabled=mode==="edit";});
 renderer.domElement.addEventListener("pointercancel",()=>{if(maskEditorEnabled)orbit.enabled=true;});
 renderer.domElement.addEventListener("pointermove",event=>{
   if(!maskEditorEnabled||!maskActive||!(event.buttons&1))return;
