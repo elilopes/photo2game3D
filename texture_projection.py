@@ -114,23 +114,19 @@ def bake_view_to_uv(mesh: trimesh.Trimesh, image, world_to_camera, intrinsics,
             depth[ay,ax]=z[valid][closer]
             occupied[ay,ax]=True
     if padding and occupied.any():
-        # Dilate colors into a small gutter to reduce mipmap bleeding.
-        mask=occupied.astype(np.uint8)
+        # Fill only immediately adjacent gutter texels, without expanding the valid mask into empty pixels.
         for _ in range(padding):
-            expanded=cv2.dilate(mask,np.ones((3,3),np.uint8))
-            new=(expanded>0)&~occupied
+            expanded=cv2.dilate(occupied.astype(np.uint8),np.ones((3,3),np.uint8)).astype(bool)
+            new=expanded & ~occupied
             if not new.any(): break
-            # Nearest valid atlas texel; OpenCV distance labels provide source indices.
-            _,labels=cv2.distanceTransformWithLabels((~occupied).astype(np.uint8),cv2.DIST_L2,5,labelType=cv2.DIST_LABEL_PIXEL)
-            ys,xs=np.nonzero(occupied); label_to_color={}
-            # Keep gutter conservative: only fill pixels adjacent to an occupied texel.
+            ys,xs=np.nonzero(occupied)
             for y,x in zip(ys,xs):
                 for dy,dx in ((-1,0),(1,0),(0,-1),(0,1)):
                     ny,nx=y+dy,x+dx
                     if 0<=ny<resolution and 0<=nx<resolution and new[ny,nx]:
-                        atlas[ny,nx]=atlas[y,x]; new[ny,nx]=False
-            occupied|=(expanded>0)
-            mask=occupied.astype(np.uint8)
+                        atlas[ny,nx]=atlas[y,x]
+                        occupied[ny,nx]=True
+                        new[ny,nx]=False
     return {"image":Image.fromarray(atlas,"RGB"),"coverage":float(occupied.mean()),
             "covered_texels":int(np.count_nonzero(occupied)),"resolution":resolution,
             "method":"uv_triangle_barycentric_camera_projection"}
