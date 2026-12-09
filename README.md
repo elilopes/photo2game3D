@@ -509,7 +509,7 @@ Endpoints:
 - POST /api/alicevision/reconstruct/<project_id> com arquivos multipart no campo images
 - GET /api/alicevision/jobs/<project_id>/<job_id>
 
-Arquivos ficam em projects/<id>/alicevision/<job_id>/, incluindo fotografias normalizadas, cache, projeto Meshroom, log e saída. O worker procura primeiro texturedMesh.obj e depois outras malhas OBJ/PLY; converte para alicevision_scene.glb com Trimesh e grava alicevision_metadata.json.
+Arquivos ficam em projects/<id>/alicevision/<job_id>/, incluindo fotografias normalizadas, projeto Meshroom, cache gerado pelo próprio Meshroom, log e saída. O worker procura primeiro texturedMesh.obj e depois outras malhas OBJ/PLY; converte para alicevision_scene.glb com Trimesh e grava alicevision_metadata.json.
 
 ### Limitações e validação
 
