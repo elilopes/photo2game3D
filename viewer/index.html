@@ -222,12 +222,38 @@
     <section class="ai-model-card">
  <div class="ai-model-title"><span>Pipeline híbrido de ativos 3D</span><span id="hybrid-status" class="muted">Verificando</span></div>
  <p>Gera candidatos procedurais e, com imagem de referência, tenta também os motores Image-to-3D habilitados. Originais e versões anteriores permanecem separados.</p>
+ <div class="ai-model-title"><strong>Avaliador visual multimodal (VLM)</strong><span id="hybrid-vlm-status" class="muted">Consultando provedores...</span></div>
+ <label>Modo de avaliação
+  <select id="hybrid-vlm-mode"><option value="vlm">Crítica visual com VLM + geometria</option><option value="geometry_only">Somente métricas geométricas (sem VLM)</option></select>
+ </label>
+ <label>Provedor VLM
+  <select id="hybrid-vlm-provider">
+   <option value="qwen_vl_chat">Qwen-VL-Chat</option><option value="moondream2">Moondream2 (local)</option>
+   <option value="deepseek_vl_chat">DeepSeek-VL-Chat</option><option value="llava_1_6_34b">LLaVA 1.6 34B</option>
+   <option value="kosmos2">Kosmos-2</option><option value="openai_compatible">Endpoint OpenAI-compatible</option>
+  </select>
+ </label>
+ <label>Endpoint remoto compatível com OpenAI (opcional)
+  <input id="hybrid-vlm-endpoint" type="url" placeholder="http://localhost:8000/v1/chat/completions">
+ </label>
+ <label>Modelo / deployment
+  <input id="hybrid-vlm-model" type="text" placeholder="Qwen/Qwen-VL-Chat">
+ </label>
+ <label>Caminho ou ID do modelo local (Moondream2)
+  <input id="hybrid-vlm-local-path" type="text" placeholder="vikhyatk/moondream2 ou caminho local">
+ </label>
+ <p class="muted">A chave nunca é armazenada no projeto. Configure PHOTO2GAME_VLM_API_KEY no ambiente do servidor. Modelos remotos devem aceitar imagens base64 e o formato Chat Completions.</p>
+ <button id="hybrid-vlm-save" style="width:100%">Salvar configuração do avaliador</button>
+ <div id="hybrid-vlm-config-result" class="muted"></div>
  <label>Categoria <select id="hybrid-category"><option value="house">Casa / edifício</option><option value="tree">Árvore</option><option value="pine">Pinheiro</option><option value="rock">Rocha</option><option value="barrel">Barril</option><option value="column">Coluna</option><option value="crate">Caixa / objeto</option></select></label>
  <label>Imagem de referência (opcional) <input id="hybrid-reference" type="file" accept="image/*"></label>
  <label>Parâmetros JSON <textarea id="hybrid-parameters" rows="3">{"width":6,"depth":5,"height":3.2,"roof_height":1.8}</textarea></label>
  <button id="hybrid-generate" style="width:100%">Gerar candidato híbrido</button><div id="hybrid-result" class="muted"></div>
  <label>Versão <input id="hybrid-version" type="text" placeholder="v..."></label>
  <label>Notas de correção <textarea id="hybrid-corrections" rows="2"></textarea></label>
+ <label>Operações geométricas sugeridas (JSON editável)
+  <textarea id="hybrid-operations" rows="4" placeholder='[{"operation":"scale_axis","axis":"x","factor":0.95,"reason":"..."}]'></textarea>
+ </label>
  <div class="ai-model-actions"><button id="hybrid-review">Renderizar 6 vistas e avaliar</button><button id="hybrid-refine">Criar nova revisão</button></div>
  <div id="hybrid-review-result" class="muted"></div><button id="hybrid-approve" style="width:100%">Aprovar versão visual</button>
  <p class="muted">A aprovação visual é independente da decomposição convexa e da aprovação física Rapier.</p>
