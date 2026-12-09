@@ -400,3 +400,67 @@ def refine_candidate(project_dir: str | Path, version: str, corrections: dict) -
     }
     (target_dir / "manifest.json").write_text(json.dumps(refined, ensure_ascii=False, indent=2), encoding="utf-8")
     return refined
+
+
+# Optional EGL/off-screen renderer. The original Trimesh renderer remains a fallback.
+_render_views_legacy = _render_views
+
+def _render_views(glb_path: Path, output: Path) -> dict:
+    output.mkdir(parents=True, exist_ok=True)
+    try:
+        os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
+        import pyrender
+        scene_mesh = _load_scene(glb_path)
+        bounds = scene_mesh.bounds
+        center = (bounds[0] + bounds[1]) / 2
+        radius = max(float(np.linalg.norm(bounds[1] - bounds[0])) * 1.8, 1.0)
+        renderer = pyrender.OffscreenRenderer(viewport_width=768, viewport_height=768, point_size=2.0)
+        directions = {
+            "front": [0, 0, 1], "back": [0, 0, -1], "left": [-1, 0, 0],
+            "right": [1, 0, 0], "top": [0, 1, 0], "front_three_quarter": [1, .65, 1],
+        }
+        saved = []
+        try:
+            for view, vector in directions.items():
+                render_scene = pyrender.Scene(
+                    bg_color=np.array([0.055, 0.065, 0.08, 1.0]),
+                    ambient_light=np.array([0.42, 0.42, 0.42]),
+                )
+                for node in scene_mesh.graph.nodes_geometry:
+                    transform, geometry_name = scene_mesh.graph.get(node)
+                    geometry = scene_mesh.geometry[geometry_name]
+                    if isinstance(geometry, trimesh.Trimesh):
+                        render_scene.add(pyrender.Mesh.from_trimesh(geometry, smooth=False), pose=transform)
+                direction = np.asarray(vector, dtype=float)
+                direction /= np.linalg.norm(direction)
+                eye = center + direction * radius
+                up = np.array([0.0, 0.0, -1.0]) if view == "top" else np.array([0.0, 1.0, 0.0])
+                forward = center - eye
+                forward /= np.linalg.norm(forward)
+                right = np.cross(forward, up)
+                right /= max(np.linalg.norm(right), 1e-9)
+                camera_up = np.cross(right, forward)
+                pose = np.eye(4)
+                pose[:3, 0] = right
+                pose[:3, 1] = camera_up
+                pose[:3, 2] = -forward
+                pose[:3, 3] = eye
+                camera = pyrender.PerspectiveCamera(yfov=np.pi / 3.0, znear=0.01, zfar=radius * 8)
+                render_scene.add(camera, pose=pose)
+                light = pyrender.DirectionalLight(color=np.ones(3), intensity=2.5)
+                render_scene.add(light, pose=pose)
+                color, _ = renderer.render(render_scene)
+                from PIL import Image
+                Image.fromarray(color).save(output / f"{view}.png")
+                saved.append(f"{view}.png")
+        finally:
+            renderer.delete()
+        return {"available": len(saved) == 6, "views": saved, "renderer": "pyrender/EGL",
+                "resolution": [768, 768], "camera_views": list(directions)}
+    except Exception as pyrender_error:
+        fallback = _render_views_legacy(glb_path, output)
+        if fallback.get("available"):
+            fallback["fallback_reason"] = f"pyrender indisponível: {type(pyrender_error).__name__}: {pyrender_error}"
+        else:
+            fallback["pyrender_error"] = f"{type(pyrender_error).__name__}: {pyrender_error}"
+        return fallback
