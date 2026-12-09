@@ -473,7 +473,7 @@ O worker usa `MapAnything.from_pretrained`, `load_images` e `model.infer` com re
 **Limites desta primeira integração:**
 - As superfícies das diferentes vistas são mantidas como componentes separados no GLB. Ainda não há fusão TSDF/ICP nem remoção de sobreposições entre vistas.
 - Uma área ocluída e não observada não é recuperada apenas por executar MapAnything.
-- O GLB é um candidato de reconstrução independente; ele não substitui automaticamente `cenario.glb`, não altera o estado do viewer e não cria colliders Rapier.
+- O GLB é um candidato de reconstrução independente. O botão **Visualizar no palco (sem colisão)** carrega uma prévia isolada no visualizador Three.js e permite removê-la; essa prévia não cria colliders Rapier e não entra na exportação normal da cena. O resultado não substitui automaticamente `cenario.glb` nem altera o estado editável do projeto.
 - A inferência em CPU pode ser muito lenta. A disponibilidade de CUDA é detectada e exibida, mas a memória/VRAM necessária depende da quantidade e resolução das imagens.
 - O pipeline principal, o Open3D e os demais motores continuam utilizáveis mesmo quando MapAnything não está instalado.
 
