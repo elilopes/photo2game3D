@@ -597,7 +597,11 @@ def decompose_project_rapier_colliders(pid):
     try:
         relative_path = data.get("path", "geometry/fusion/geometria_unificada_open3d.glb")
         source = open3d_geometry.resolve_project_file(pid, relative_path)
-        result = rapier_colliders.generate(source, folder / "geometry" / "rapier",
+        rapier_dir = folder / "geometry" / "rapier"
+        previous_approval = rapier_dir / "approved.json"
+        if previous_approval.is_file():
+            previous_approval.unlink()
+        result = rapier_colliders.generate(source, rapier_dir,
             max_hulls=data.get("max_hulls", 32), threshold=data.get("threshold", 0.05))
         result["source_path"] = relative_path
         candidate_path = folder / "geometry" / "rapier" / result["artifact_file"]
@@ -609,6 +613,7 @@ def decompose_project_rapier_colliders(pid):
         meta_path = folder / "meta.json"
         if meta_path.is_file():
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta.pop("approved_rapier_geometry", None)
             meta["rapier_collider_candidate"] = result
             meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         return jsonify(ok=True, result=result)
