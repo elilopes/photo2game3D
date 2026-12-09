@@ -95,3 +95,24 @@ export function groundY(world, x, z, exclude, fromY = 400) {
   return hit ? fromY - hit.toi : null;   // Rapier 0.12 devolve `toi` (não `timeOfImpact`)
 }
 
+
+
+// Convex hulls pré-computados pelo CoACD. Os pontos são transformados para o mundo
+// antes de criar colliders estáticos; a malha visual original permanece independente.
+export function addConvexParts(world, root, parts) {
+  root.updateWorldMatrix(true, true);
+  const handles = [];
+  for (const part of parts || []) {
+    if (!Array.isArray(part.vertices) || part.vertices.length < 4) continue;
+    const values = [];
+    for (const point of part.vertices) {
+      if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) continue;
+      _v.set(point[0], point[1], point[2]).applyMatrix4(root.matrixWorld);
+      values.push(_v.x, _v.y, _v.z);
+    }
+    if (values.length < 12) continue;
+    const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(values));
+    if (desc) handles.push(world.createCollider(desc.setFriction(0.8)));
+  }
+  return handles;
+}
