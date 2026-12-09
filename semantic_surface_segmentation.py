@@ -216,6 +216,47 @@ def project_semantic_masks(version_dir: str | Path, semantic_label: str,
     return result
 
 
+def project_manual_face_selection(version_dir: str | Path, semantic_label: str,
+                                   targets: list[dict]) -> dict:
+    """Persist manually selected node/geometry face indices as semantic regions."""
+    folder=Path(version_dir)
+    manifest_path=folder/"segmentation"/"face_id_manifest.json"
+    if not manifest_path.is_file(): raise FileNotFoundError("Generate face-ID views first.")
+    manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not semantic_label.strip() or len(semantic_label)>100: raise ValueError("Invalid semantic label.")
+    lookup={(r["node"],r["geometry"],int(r["face_index"])):int(r["face_id"])
+            for r in manifest["face_records"]}
+    grouped=defaultdict(set); selected_ids=[]
+    for target in targets:
+        node=str(target.get("node","")); geometry=str(target.get("geometry",""))
+        indices=target.get("face_indices",[])
+        if not isinstance(indices,list): raise ValueError("face_indices must be a list.")
+        for raw in indices:
+            face_index=int(raw); face_id=lookup.get((node,geometry,face_index))
+            if face_id is not None:
+                grouped[(node,geometry)].add(face_index); selected_ids.append(face_id)
+    if not selected_ids:
+        raise ValueError("Nenhuma face manual corresponde aos nós/geometrias da versão híbrida. Confirme que o GLB da versão está carregado no viewer.")
+    scene=trimesh.load(str(manifest["glb"]),force="scene",process=False)
+    regions=[]
+    for (node,geometry),face_set in grouped.items():
+        mesh=scene.geometry[geometry]
+        components=trimesh.graph.connected_components(mesh.face_adjacency,nodes=np.arange(len(mesh.faces)),min_len=1)
+        for island in components:
+            faces=sorted(face_set.intersection(map(int,island)))
+            if faces:
+                regions.append({"region_id":f"manual_{len(regions)+1:03d}","label":semantic_label.strip(),
+                                "node":node,"geometry":geometry,"face_indices":faces,"face_count":len(faces)})
+    result={"schema":"photo2game3d.semantic_regions.v1","semantic_label":semantic_label.strip(),
+            "regions":regions,"selected_face_ids":sorted(set(selected_ids)),
+            "face_votes":{},"camera_evidence":{"manual":{"face_count":len(set(selected_ids))}},
+            "min_votes":1,"source_glb":manifest["glb"],"mask_views":["manual"],
+            "note":"Região selecionada manualmente no viewer 3D."}
+    (folder/"segmentation"/"semantic_regions.json").write_text(
+        json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
+    return result
+
+
 def _smooth_vertex_weights(mesh: trimesh.Trimesh, selected_faces: np.ndarray,
                            falloff_rings: int = 3):
     selected = np.zeros(len(mesh.faces), dtype=bool)
