@@ -1251,7 +1251,7 @@ $("mask-save-manual")?.addEventListener("click",async()=>{
   const targets=[];
   for(const [mesh,faces] of maskSelection){
     if(!faces.size)continue;
-    targets.push({node:mesh.name||mesh.parent?.name||"",geometry:mesh.geometry?.name||mesh.name||"",face_indices:[...faces]});
+    targets.push({node:mesh.name||mesh.parent?.name||"",geometry:"",face_indices:[...faces]});
   }
   if(!targets.length){target.textContent="Selecione faces antes de salvar.";return;}
   try{
