@@ -21,3 +21,6 @@ huggingface_hub
 
 # HTTP clients for local/cloud Image-to-3D model services
 requests
+
+# Open3D is optional; install separately to enable geometry cleanup/collision proxies:
+# pip install open3d
