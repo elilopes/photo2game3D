@@ -44,6 +44,7 @@ import open3d_geometry
 import open3d_fusion
 import geometry_toolchain
 import rapier_colliders
+import hybrid_asset_pipeline
 import mapanything_adapter
 import alicevision_adapter
 import ai_model_settings
@@ -937,6 +938,76 @@ def select_reconstruction(pid):
     item["reconstruction"]=engine; item["manual_selection"]=True
     path.write_text(json.dumps(meta))
     return jsonify(ok=True,selected=engine,meta=meta)
+
+@app.get("/api/hybrid/status")
+def hybrid_status():
+    return jsonify(hybrid_asset_pipeline.status())
+
+@app.post("/api/hybrid/generate/<pid>")
+def hybrid_generate(pid):
+    folder = project_dir(pid)
+    category = (request.form.get("category") or "crate").strip().lower()
+    allowed = {"house", "building", "house_facade", "tree", "pine", "rock", "boulder", "barrel", "column", "crate"}
+    if category not in allowed: abort(400, "Categoria procedural inválida.")
+    try:
+        params = json.loads(request.form.get("parameters", "{}"))
+        if not isinstance(params, dict): abort(400, "Parâmetros devem ser um objeto JSON.")
+        upload = request.files.get("reference"); reference = None
+        if upload and upload.filename:
+            upload.stream.seek(0, os.SEEK_END); size = upload.stream.tell(); upload.stream.seek(0)
+            if size > 20 * 1024 * 1024: abort(413, "Referência excede 20 MB.")
+            image = ImageOps.exif_transpose(Image.open(upload.stream)).convert("RGB")
+            if image.width < 64 or image.height < 64: abort(400, "Imagem de referência muito pequena.")
+            reference = folder / "hybrid" / ("reference_" + uuid.uuid4().hex[:12] + ".jpg")
+            reference.parent.mkdir(parents=True, exist_ok=True); image.save(reference, "JPEG", quality=94)
+        result = hybrid_asset_pipeline.generate_candidate(folder, category, params, reference)
+        return jsonify(ok=True, result=result, status=hybrid_asset_pipeline.status()), 201
+    except (ValueError, TypeError) as exc: return jsonify(error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("Geração híbrida falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+@app.post("/api/hybrid/review/<pid>/<version>")
+def hybrid_review(pid, version):
+    folder = project_dir(pid)
+    if not re.fullmatch(r"v[0-9]{13}", version): abort(400, "Versão inválida.")
+    try:
+        upload = request.files.get("reference"); reference = None
+        if upload and upload.filename:
+            upload.stream.seek(0, os.SEEK_END); size = upload.stream.tell(); upload.stream.seek(0)
+            if size > 20 * 1024 * 1024: abort(413, "Referência excede 20 MB.")
+            image = ImageOps.exif_transpose(Image.open(upload.stream)).convert("RGB")
+            reference = folder / "hybrid" / f"{version}_review_reference.jpg"
+            reference.parent.mkdir(parents=True, exist_ok=True); image.save(reference, "JPEG", quality=94)
+        return jsonify(ok=True, result=hybrid_asset_pipeline.review_candidate(folder, version, reference))
+    except FileNotFoundError as exc: return jsonify(error=str(exc)), 404
+    except Exception as exc:
+        app.logger.exception("Avaliação híbrida falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+@app.post("/api/hybrid/refine/<pid>/<version>")
+def hybrid_refine(pid, version):
+    folder = project_dir(pid)
+    if not re.fullmatch(r"v[0-9]{13}", version): abort(400, "Versão inválida.")
+    data = request.get_json(silent=True) or {}
+    try: return jsonify(ok=True, result=hybrid_asset_pipeline.refine_candidate(folder, version, data))
+    except FileNotFoundError as exc: return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc: return jsonify(error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("Refinamento híbrido falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+@app.post("/api/hybrid/approve/<pid>/<version>")
+def hybrid_approve(pid, version):
+    folder = project_dir(pid)
+    if not re.fullmatch(r"v[0-9]{13}", version): abort(400, "Versão inválida.")
+    path = folder / "hybrid" / version / "manifest.json"
+    if not path.is_file(): abort(404, "Versão híbrida não encontrada.")
+    manifest = json.loads(path.read_text(encoding="utf-8")); review = manifest.get("review") or {}
+    if not review.get("approval_ready"): abort(409, "Requer geometria válida, seis vistas renderizadas e crítica visual real aprovada.")
+    manifest["approved_visual"] = True; manifest["approved_at"] = time.time()
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return jsonify(ok=True, version=version, approved_visual=True, note="Aprovação visual não aprova colliders Rapier nem substitui a aprovação física.")
 
 @app.route("/api/scene/<pid>", methods=["GET", "PUT"])
 def scene_state(pid):
