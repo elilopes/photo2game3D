@@ -24,7 +24,8 @@ def project_texture(mesh: trimesh.Trimesh, image, world_to_camera, intrinsics,
     if backface_cull and len(mesh.faces):
         # Camera-facing test using face normals and camera-space centroid direction.
         normals=np.asarray(mesh.vertex_normals)
-        valid &= np.einsum("ij,ij->i",normals, -v) > -np.inf
+        camera_world=np.linalg.inv(w2c)[:3,3]
+        valid &= np.einsum("ij,ij->i",normals,camera_world[None,:]-v) > 0
     colors=np.zeros((len(v),4),dtype=np.uint8); colors[:,3]=0
     colors[valid,:3]=img[iy[valid],ix[valid],:3]; colors[valid,3]=255
     return {"colors":colors,"covered_vertices":int(valid.sum()),
