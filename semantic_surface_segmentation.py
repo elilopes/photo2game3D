@@ -100,7 +100,8 @@ def _rasterize(triangles: np.ndarray, camera: dict):
         wa = ((b[1]-c[1])*(px-c[0]) + (c[0]-b[0])*(py-c[1])) / denom
         wb = ((c[1]-a[1])*(px-c[0]) + (a[0]-c[0])*(py-c[1])) / denom
         wc = 1.0 - wa - wb
-        pixel_depth = (wa*z[index, 0] + wb*z[index, 1] + wc*z[index, 2]).astype(np.float32)
+        inv_depth = wa/z[index, 0] + wb/z[index, 1] + wc/z[index, 2]
+        pixel_depth = (1.0 / np.maximum(inv_depth, 1e-12)).astype(np.float32)
         current = depth[yy+y0, xx+x0]
         take = (pixel_depth > camera["near"]) & (pixel_depth < current)
         if np.any(take):
@@ -287,6 +288,8 @@ def refine_semantic_region(source_glb: str | Path, target_glb: str | Path,
     world_vertices = trimesh.transform_points(local_vertices, transform)
     weights = _smooth_vertex_weights(edited, faces, int(np.clip(falloff_rings, 1, 12)))
     touched = np.flatnonzero(weights > 0)
+    if not len(touched):
+        raise ValueError("Região pequena demais para deformação contínua; selecione uma área maior ou reduza o falloff.")
     center = world_vertices[np.unique(edited.faces[faces].reshape(-1))].mean(axis=0)
     axes = {"x": [0], "y": [1], "z": [2], "all": [0, 1, 2]}[axis]
     matrix = np.eye(4)
