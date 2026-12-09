@@ -30,7 +30,8 @@ class SemanticSurfaceSegmentationTests(unittest.TestCase):
 
     def test_six_camera_face_id_buffers_are_created_and_have_visibility(self):
         with tempfile.TemporaryDirectory() as tmp:
-            scene, _ = self._grid_scene()
+            cube = trimesh.creation.box(extents=(2, 2, 2))
+            scene = trimesh.Scene(cube)
             source = Path(tmp) / "facade.glb"
             scene.export(source)
             result = semantic.build_face_id_views(source, Path(tmp) / "segmentation", 96)
@@ -81,8 +82,8 @@ class SemanticSurfaceSegmentationTests(unittest.TestCase):
                 {"operation": "scale", "axis": "x", "factor": 1.08}, falloff_rings=2)
             self.assertTrue(target.is_file())
             edited_scene = trimesh.load(target, force="scene", process=False)
-            edited = next(g for g in edited_scene.geometry.values()
-                          if getattr(g.visual.material, "name", None) == "facade_plaster")
+            edited = next(g for name, g in edited_scene.geometry.items()
+                          if "__semantic_door_region" in name)
             np.testing.assert_array_equal(edited.faces, faces_before)
             np.testing.assert_array_equal(edited.visual.uv, uv_before)
             self.assertEqual(edited.visual.material.name, "facade_plaster")
