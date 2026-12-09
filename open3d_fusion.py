@@ -66,7 +66,7 @@ def _sample_cloud(mesh, o3d, np, sample_count: int):
     try:
         colors = np.asarray(mesh.visual.to_color().vertex_colors, dtype=float)[:, :3] / 255.0
         if len(colors) == len(mesh.vertices):
-            indices = np.asarray(mesh.nearest.vertex(cloud)[0], dtype=int)
+            indices = np.asarray(mesh.nearest.vertex(cloud)[1], dtype=int)
             pcd.colors = o3d.utility.Vector3dVector(colors[indices])
     except Exception:
         pass
