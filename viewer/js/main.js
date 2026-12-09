@@ -1102,7 +1102,7 @@ $("hybrid-vlm-save")?.addEventListener("click",async()=>{
 });
 async function refreshHybridStatus() {
  const target=$("hybrid-status"); if(!target) return;
- try { const s=await api("/api/hybrid/status"); target.textContent="Procedural: disponível · Renderer: "+(s.multi_view_renderer?"disponível":"não instalado")+" · Crítica VLM: "+(s.visual_critic?"configurada":"não configurada"); }
+ try { const s=await api("/api/hybrid/status"); target.textContent="Procedural: disponível · Renderer: "+(s.multi_view_renderer?"disponível":"instale pyrender/EGL ou pyglet")+" · VLM: configuração por projeto no avaliador multimodal"; }
  catch(e) { target.textContent="Status indisponível: "+e.message; }
 }
 $("hybrid-generate")?.addEventListener("click", async () => {
