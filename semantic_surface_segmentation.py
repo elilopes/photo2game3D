@@ -226,15 +226,20 @@ def project_manual_face_selection(version_dir: str | Path, semantic_label: str,
     if not semantic_label.strip() or len(semantic_label)>100: raise ValueError("Invalid semantic label.")
     lookup={(r["node"],r["geometry"],int(r["face_index"])):int(r["face_id"])
             for r in manifest["face_records"]}
+    node_face={(r["node"],int(r["face_index"])):(r["geometry"],int(r["face_id"]))
+               for r in manifest["face_records"]}
     grouped=defaultdict(set); selected_ids=[]
     for target in targets:
         node=str(target.get("node","")); geometry=str(target.get("geometry",""))
         indices=target.get("face_indices",[])
         if not isinstance(indices,list): raise ValueError("face_indices must be a list.")
         for raw in indices:
-            face_index=int(raw); face_id=lookup.get((node,geometry,face_index))
-            if face_id is not None:
-                grouped[(node,geometry)].add(face_index); selected_ids.append(face_id)
+            face_index=int(raw); match=lookup.get((node,geometry,face_index))
+            if match is None and (node,face_index) in node_face:
+                inferred_geometry,match=node_face[(node,face_index)]
+                if not geometry: geometry=inferred_geometry
+            if match is not None:
+                grouped[(node,geometry)].add(face_index); selected_ids.append(match)
     if not selected_ids:
         raise ValueError("Nenhuma face manual corresponde aos nós/geometrias da versão híbrida. Confirme que o GLB da versão está carregado no viewer.")
     scene=trimesh.load(str(manifest["glb"]),force="scene",process=False)
