@@ -270,6 +270,7 @@ def generate_candidate(project_dir: str | Path, category: str, params: dict | No
             "ai_error":ai_error,"procedural_url":f"/projects/{folder.name}/hybrid/{version}/procedural.glb",
             "hybrid_url":f"/projects/{folder.name}/hybrid/{version}/hybrid.glb",
             "hybrid_path":str(hybrid_path),"created_at":time.time(),
+            "reference_path":str(reference_image) if reference_image else None,
             "note":"Composição híbrida inicial: malha IA preservada com base procedural. Não equivale a fusão semântica completa."}
     (version_dir/"manifest.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     return report
@@ -325,6 +326,10 @@ def review_candidate(project_dir: str | Path, version: str, reference_image: Pat
     if not manifest_path.is_file():
         raise FileNotFoundError("Versão híbrida não encontrada.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if reference_image is None and manifest.get("reference_path"):
+        stored_reference = Path(manifest["reference_path"])
+        if stored_reference.is_file():
+            reference_image = stored_reference
     glb = version_dir / "hybrid.glb"
     if not glb.is_file():
         raise FileNotFoundError("GLB da versão não encontrado.")
