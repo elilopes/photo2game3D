@@ -1152,6 +1152,7 @@ $("hybrid-review")?.addEventListener("click", async()=>{
 });
 
 const semanticViews = ["front","back","left","right","top","front_three_quarter"];
+let semanticCameraViews = null;
 
 // Interactive face-level mask editor. Selected triangles are kept per mesh and rendered as a
 // separate translucent overlay; source geometry/material/UVs are never mutated.
@@ -1197,13 +1198,22 @@ function maskHit(event) {
 }
 renderer.domElement.addEventListener("pointerdown",event=>{
   if(!maskEditorEnabled||!maskActive||event.button!==0)return;
-  const hit=maskHit(event); if(!hit||hit.faceIndex==null)return;
-  const mesh=hit.object;
-  if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
-  const faces=maskSelection.get(mesh),mode=$("mask-edit-mode")?.value||"select";
-  const remove=mode==="erase"||event.altKey;
-  if(remove)faces.delete(hit.faceIndex);else faces.add(hit.faceIndex);
-  rebuildMaskOverlay(mesh);updateMaskStatus();
+  const mode=$("mask-edit-mode")?.value||"select";
+  const radius=mode==="select"?0:Number($("mask-brush-size")?.value||24);
+  const step=radius?Math.max(5,Math.round(radius/3)):1;
+  const hits=new Map();
+  for(let y=-radius;y<=radius;y+=step)for(let x=-radius;x<=radius;x+=step){
+    if(radius&&x*x+y*y>radius*radius)continue;
+    const hit=maskHit({clientX:event.clientX+x,clientY:event.clientY+y});
+    if(hit&&hit.faceIndex!=null){if(!hits.has(hit.object))hits.set(hit.object,new Set());hits.get(hit.object).add(hit.faceIndex);}
+  }
+  for(const [mesh,hitFaces] of hits){
+    if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
+    const faces=maskSelection.get(mesh),remove=mode==="erase"||event.altKey;
+    for(const face of hitFaces){if(remove)faces.delete(face);else faces.add(face);}
+    rebuildMaskOverlay(mesh);
+  }
+  updateMaskStatus();
 });
 $("mask-editor-toggle")?.addEventListener("click",()=>{
   maskEditorEnabled=!maskEditorEnabled;maskActive=maskEditorEnabled;
@@ -1235,6 +1245,25 @@ function editMaskContours(expand) {
 }
 $("mask-contour-expand")?.addEventListener("click",()=>editMaskContours(true));
 $("mask-contour-contract")?.addEventListener("click",()=>editMaskContours(false));
+$("mask-save-manual")?.addEventListener("click",async()=>{
+  const target=$("mask-editor-status"),version=$("hybrid-version")?.value.trim();
+  if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe a versão híbrida.";return;}
+  const targets=[];
+  for(const [mesh,faces] of maskSelection){
+    if(!faces.size)continue;
+    targets.push({node:mesh.name||mesh.parent?.name||"",geometry:mesh.geometry?.name||mesh.name||"",face_indices:[...faces]});
+  }
+  if(!targets.length){target.textContent="Selecione faces antes de salvar.";return;}
+  try{
+    const label=$("semantic-label")?.value.trim()||"Seleção manual";
+    const result=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/manual",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({label,targets})
+    })).result;
+    const select=$("semantic-region-select");select.replaceChildren();
+    for(const region of result.regions){const option=document.createElement("option");option.value=region.region_id;option.textContent=region.label+" · "+region.face_count+" faces (manual)";select.append(option);}
+    target.textContent="Seleção manual salva: "+result.selected_face_ids.length+" faces associadas ao GLB híbrido.";
+  }catch(e){target.textContent="Não foi possível associar as faces ao GLB híbrido: "+e.message;}
+});
 
 async function captureSemanticViews() {
   const box=new THREE.Box3();scene.traverse(o=>{if(o.isMesh&&!o.userData.maskOverlay&&o.visible)box.expandByObject(o);});
@@ -1249,9 +1278,17 @@ async function captureSemanticViews() {
   try{
     renderer.setSize(size,size,false);camera.aspect=1;camera.fov=2*Math.atan(1/(2*.92))*(180/Math.PI);camera.updateProjectionMatrix();
     for(let i=0;i<dirs.length;i++){
-      const dir=new THREE.Vector3(...dirs[i]).normalize();
-      camera.position.copy(center).addScaledVector(dir,radius);
-      camera.up.set(...upHints[i]);camera.lookAt(center);camera.updateMatrixWorld(true);
+      const spec=semanticCameraViews?.[semanticViews[i]]?.camera;
+      if(spec){
+        camera.position.fromArray(spec.eye);camera.up.fromArray(spec.up);
+        camera.lookAt(new THREE.Vector3().fromArray(spec.center));
+        camera.fov=2*Math.atan(768/(2*spec.focal))*(180/Math.PI);
+      }else{
+        const dir=new THREE.Vector3(...dirs[i]).normalize();
+        camera.position.copy(center).addScaledVector(dir,radius);
+        camera.up.set(...upHints[i]);camera.lookAt(center);
+      }
+      camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
       renderer.render(scene,camera);
       const blob=await new Promise(resolve=>renderer.domElement.toBlob(resolve,"image/png"));
       if(!blob)throw new Error("Não foi possível capturar a vista "+semanticViews[i]);
@@ -1289,6 +1326,7 @@ $("semantic-build-views")?.addEventListener("click", async () => {
  const button=$("semantic-build-views");button.disabled=true;target.textContent="Calculando seis mapas de IDs de triângulos e profundidade...";
  try{
   const r=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/views",{method:"POST"})).result;
+  semanticCameraViews=r.views;
   target.replaceChildren(document.createTextNode("Faces indexadas: "+r.face_count+" · resolução "+r.resolution+" × "+r.resolution+" · "));
   for(const view of semanticViews){const a=document.createElement("a");a.href=r.maps[view];a.target="_blank";a.rel="noopener";a.textContent=view+"_face_ids.png";target.append(a,document.createTextNode(" · "));}
   target.append(document.createTextNode(r.instruction));
