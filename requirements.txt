@@ -27,3 +27,7 @@ requests
 
 # Optional local VLM acceleration and EGL/off-screen rendering:
 # pip install accelerate pyrender PyOpenGL pyglet
+
+# Optional local semantic segmentation: install upstream GroundingDINO and SAM2 repositories separately.
+# Configure PHOTO2GAME_GROUNDINGDINO_CONFIG, PHOTO2GAME_GROUNDINGDINO_CHECKPOINT,
+# PHOTO2GAME_SAM2_CONFIG and PHOTO2GAME_SAM2_CHECKPOINT to local config/checkpoint files.
