@@ -20,7 +20,7 @@ jobs:
       - name: Install geometry test dependencies
         run: python -m pip install numpy scipy trimesh pillow opencv-python-headless scikit-image
       - name: Compile Python modules
-        run: python -m py_compile geometry_toolchain.py rapier_colliders.py hybrid_asset_pipeline.py vlm_evaluation.py open3d_fusion.py server.py ai_model_settings.py image_to_3d.py model_manager.py model_comparator.py reconstruction_pipeline.py world_models.py open3d_geometry.py mapanything_adapter.py mapanything_worker.py alicevision_adapter.py alicevision_worker.py semantic_surface_segmentation.py uv_mapping.py texture_projection.py mask_editor.py mesh_repair.py mesh_optimization.py glb_validator.py
+        run: python -m py_compile geometry_toolchain.py rapier_colliders.py hybrid_asset_pipeline.py vlm_evaluation.py open3d_fusion.py server.py ai_model_settings.py image_to_3d.py model_manager.py model_comparator.py reconstruction_pipeline.py world_models.py open3d_geometry.py mapanything_adapter.py mapanything_worker.py alicevision_adapter.py alicevision_worker.py semantic_surface_segmentation.py grounding_sam2.py uv_mapping.py texture_projection.py mask_editor.py mesh_repair.py mesh_optimization.py glb_validator.py
       - name: Run optional integration safety tests
         run: python -m unittest discover -s tests -v
       - name: Check viewer JavaScript syntax
