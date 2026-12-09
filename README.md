@@ -433,6 +433,65 @@ API: POST /api/geometry/fuse/<project_id> com JSON contendo mapanything_job_id, 
 **Confiabilidade e limites:** a escala SfM do Meshroom pode ser arbitrária. A normalização inicial por bounding box é uma estimativa, não calibração métrica; FPFH/RANSAC e ICP precisam convergir e o endpoint rejeita registros com fitness baixo. As superfícies duplicadas são consolidadas por voxelização e uma reconstrução Poisson, não por uma operação booleana exata entre sólidos. Poisson pode suavizar estruturas finas ou fechar pequenas aberturas. Áreas não observadas continuam ausentes. Valide visualmente o candidato e confira ransac_fitness, icp_fitness, icp_inlier_rmse e o fator de escala antes de utilizá-lo.
 
 
+### Toolchain geométrica complementar: Trimesh, PCL, MeshLab e CloudCompare
+
+A etapa de fusão Open3D agora é acompanhada por adaptadores opcionais para inspeção, limpeza e validação. Cada ferramenta tem uma responsabilidade explícita; nenhuma é considerada instalada apenas por existir no código.
+
+| Ferramenta | Responsabilidade implementada |
+|---|---|
+| **Open3D** | Registro FPFH/RANSAC, refinamento ICP, fusão voxel/Poisson e limpeza da superfície. |
+| **Trimesh** | Carregamento de GLB/GLTF/OBJ/PLY/STL, inspeção de faces, componentes, normais, dimensões, watertight e volume; limpeza básica e exportação de candidato separado. |
+| **MeshLab Server** | Filtros de remoção de faces/vértices duplicados, faces nulas, vértices não referenciados, reparo de arestas não manifold e simplificação quadric. Executado apenas quando solicitado e quando meshlabserver está no PATH. |
+| **CloudCompare** | Amostragem de malha para nuvem de pontos PLY, útil para inspeção e como entrada de filtros de nuvem. Executado apenas quando solicitado e quando CloudCompare está no PATH. |
+| **PCL** | Filtro StatisticalOutlierRemoval sobre nuvem PLY/PCD/XYZ/PTS, usando bindings Python PCL instalados no mesmo ambiente do servidor. |
+
+#### Diagnóstico e endpoints
+
+- GET /api/geometry/toolchain/status: informa disponibilidade detectada de cada ferramenta.
+- GET /api/status: inclui o diagnóstico em geometry.toolchain.
+- POST /api/geometry/validate/<project_id>: valida uma malha Trimesh e aceita meshlab=true e/ou cloudcompare=true para gerar artefatos adicionais.
+- POST /api/geometry/clean/<project_id>: engine=trimesh ou engine=meshlab gera uma malha limpa separada.
+- POST /api/geometry/pcl-filter/<project_id>: filtra uma nuvem de pontos com PCL.
+
+Exemplo de validação:
+
+```json
+{
+  "path": "geometry/fusion/geometria_unificada_open3d.glb",
+  "meshlab": false,
+  "cloudcompare": false
+}
+```
+
+Exemplo de limpeza Trimesh:
+
+```json
+{
+  "path": "geometry/fusion/geometria_unificada_open3d.glb",
+  "engine": "trimesh",
+  "target_triangles": 180000
+}
+```
+
+Os resultados são armazenados em geometry/cleaning, geometry/validation e geometry/pcl. A malha de entrada nunca é sobrescrita. O relatório Trimesh da fusão Open3D também é gravado automaticamente em meta.json. A propriedade valid_for_physics só é verdadeira quando a malha é fechada, possui orientação consistente e representa um volume; mesmo assim, a escala, a concavidade e a decomposição em colliders ainda precisam ser avaliadas antes de usar a malha na física Rapier.
+
+#### Instalação opcional
+
+O pacote principal continua leve. Instale as ferramentas separadamente no mesmo host do servidor:
+
+```bash
+pip install open3d trimesh
+```
+
+- **MeshLab:** instale a distribuição desktop que inclui MeshLab Server/meshlabserver e adicione o executável ao PATH.
+- **CloudCompare:** instale o aplicativo e disponibilize CloudCompare/CloudCompare.exe no PATH.
+- **PCL:** instale PCL e os bindings Python compatíveis com a versão do Python e do compilador do ambiente; o módulo usado pelo adaptador é pcl. O projeto não baixa nem compila PCL automaticamente.
+
+A ausência de MeshLab, CloudCompare ou PCL não bloqueia o pipeline Open3D/Trimesh. Os endpoints retornam erro explícito quando uma ferramenta solicitada não está instalada.
+
+**Limitações:** os adaptadores de MeshLab e CloudCompare chamam os executáveis locais; o CI de sintaxe não substitui teste com esses programas instalados. PCL está integrado para StatisticalOutlierRemoval, não para registro ICP nesta etapa. CloudCompare gera uma nuvem amostrada; não é tratado como motor de fusão de malhas. A validação geométrica não garante que um collider seja seguro ou adequado para o jogo.
+
+
 ## Reconstrução métrica multivista com MapAnything
 
 O MapAnything é integrado como um motor opcional e isolado. O servidor Flask não importa PyTorch nem MapAnything diretamente: ele verifica um executável Python dedicado, recebe de 2 a 30 fotografias do mesmo ambiente, cria uma tarefa assíncrona e inicia `mapanything_worker.py` nesse ambiente.
