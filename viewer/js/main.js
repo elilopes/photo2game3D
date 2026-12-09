@@ -43,6 +43,7 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 700);
 const gltfLoader = new GLTFLoader();
+let mapAnythingPreview = null;
 
 // ---------- física, palco, personagem, entrada -----------------------------------------------
 const world = await createPhysics();
@@ -74,6 +75,7 @@ function apply(next, live = false) {
 
 // Troca de projeto: monta tudo, zera o histórico e posiciona o personagem.
 function setProject(next, id) {
+  clearMapAnythingPreview();
   pid = id;
   S = next;
   stage.sync(S, false);
@@ -615,6 +617,38 @@ for (const k of modelKeys) {
 }
 refreshModelStatus();
 
+function clearMapAnythingPreview() {
+  if (!mapAnythingPreview) return;
+  scene.remove(mapAnythingPreview);
+  mapAnythingPreview.traverse(object => {
+    object.geometry?.dispose();
+    if (object.material) for (const material of [].concat(object.material)) material.dispose();
+  });
+  mapAnythingPreview = null;
+}
+
+async function showMapAnythingPreview(url) {
+  const gltf = await gltfLoader.loadAsync(url);
+  clearMapAnythingPreview();
+  mapAnythingPreview = gltf.scene;
+  mapAnythingPreview.name = 'MapAnything candidate preview (no colliders)';
+  mapAnythingPreview.traverse(object => {
+    if (object.isMesh) { object.castShadow = false; object.receiveShadow = true; }
+  });
+  scene.add(mapAnythingPreview);
+  const bounds = new THREE.Box3().setFromObject(mapAnythingPreview);
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  const radius = Math.max(size.length() * 0.5, 2);
+  setMode('edit');
+  orbit.target.copy(center);
+  camera.position.set(center.x + radius * 1.5, center.y + radius * 0.9, center.z + radius * 1.5);
+  camera.near = Math.max(radius / 1000, 0.01);
+  camera.far = Math.max(radius * 20, 1000);
+  camera.updateProjectionMatrix();
+  orbit.update();
+}
+
 $('mapanything-generate')?.addEventListener('click', async () => {
   const files = [...($('mapanything-photos')?.files || [])];
   const target = $('mapanything-result');
@@ -644,8 +678,22 @@ $('mapanything-generate')?.addEventListener('click', async () => {
         const metadata = document.createElement('a');
         metadata.href = job.metadata_url; metadata.target = '_blank'; metadata.rel = 'noopener';
         metadata.textContent = 'Ver relatório de geometria';
+        const preview = document.createElement('button');
+        preview.type = 'button';
+        preview.textContent = 'Visualizar no palco (sem colisão)';
+        preview.addEventListener('click', async () => {
+          preview.disabled = true;
+          try { await showMapAnythingPreview(job.artifact_url); }
+          catch (error) { target.appendChild(document.createTextNode(' · Falha na prévia: ' + error.message)); }
+          finally { preview.disabled = false; }
+        });
+        const clearPreview = document.createElement('button');
+        clearPreview.type = 'button';
+        clearPreview.textContent = 'Remover prévia';
+        clearPreview.addEventListener('click', clearMapAnythingPreview);
         target.replaceChildren(document.createTextNode('MapAnything concluído · '), glb,
-          document.createTextNode(' · '), metadata);
+          document.createTextNode(' · '), metadata, document.createTextNode(' · '), preview,
+          document.createTextNode(' '), clearPreview);
         const summary = job.report || {};
         const detail = document.createElement('p');
         detail.textContent = (summary.total_vertices || 0).toLocaleString() + ' vértices · ' +
