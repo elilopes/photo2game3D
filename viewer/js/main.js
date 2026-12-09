@@ -543,6 +543,12 @@ async function refreshIntegratedAiStatus() {
       (mapStatus.torch ? ('PyTorch ' + mapStatus.torch.torch + (mapStatus.torch.cuda ? ' · CUDA disponível' : ' · CPU')) : mapStatus.detail);
     const mapToggle = $('enable-mapanything');
     if (mapToggle) mapToggle.checked = mapStatus.enabled !== false;
+    const aliceStatus = await api('/api/alicevision/status');
+    setIndicator('alicevision-check', Boolean(aliceStatus.available),
+      aliceStatus.available ? 'Meshroom/AliceVision disponível' : 'Não configurado');
+    $('alicevision-info').textContent = (aliceStatus.version ? aliceStatus.version + ' · ' : '') + aliceStatus.detail;
+    const aliceToggle = $('enable-alicevision');
+    if (aliceToggle) aliceToggle.checked = aliceStatus.enabled !== false;
   } catch (error) {
     setIndicator('depth-ai-check', false, 'Não foi possível verificar');
     setIndicator('segmentation-ai-check', false, 'Não foi possível verificar');
@@ -550,6 +556,8 @@ async function refreshIntegratedAiStatus() {
     $('segmentation-ai-info').textContent = error.message;
     if ($('mapanything-info')) $('mapanything-info').textContent = error.message;
     if ($('mapanything-check')) setIndicator('mapanything-check', false, 'Não foi possível verificar');
+    if ($('alicevision-info')) $('alicevision-info').textContent = error.message;
+    if ($('alicevision-check')) setIndicator('alicevision-check', false, 'Não foi possível verificar');
   }
 }
 async function refreshModelStatus(key = null) {
@@ -649,6 +657,22 @@ async function showMapAnythingPreview(url) {
   orbit.update();
 }
 
+$('enable-alicevision')?.addEventListener('change', async event => {
+  const toggle = event.currentTarget;
+  toggle.disabled = true;
+  try {
+    const result = await api('/api/models/settings', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({settings:{alicevision:toggle.checked}})});
+    $aiModalStatus.textContent = result.settings.alicevision
+      ? 'AliceVision habilitado para as próximas reconstruções.'
+      : 'AliceVision desativado.';
+  } catch (error) {
+    toggle.checked = !toggle.checked;
+    $aiModalStatus.textContent = 'Não foi possível salvar AliceVision: ' + error.message;
+  } finally { toggle.disabled = false; }
+});
+
 $('mapanything-generate')?.addEventListener('click', async () => {
   const files = [...($('mapanything-photos')?.files || [])];
   const target = $('mapanything-result');
@@ -707,6 +731,71 @@ $('mapanything-generate')?.addEventListener('click', async () => {
     }
   } catch (error) {
     target.textContent = 'Falha na reconstrução MapAnything: ' + error.message;
+  } finally {
+    button.disabled = false;
+    refreshIntegratedAiStatus();
+  }
+});
+
+$('alicevision-generate')?.addEventListener('click', async () => {
+  const files = [...($('alicevision-photos')?.files || [])];
+  const target = $('alicevision-result');
+  if (!pid || pid === 'novo') { target.textContent = 'Gere primeiro um projeto enviando uma foto.'; return; }
+  if (files.length < 2 || files.length > 100) {
+    target.textContent = 'Selecione de 2 a 100 fotografias do mesmo ambiente.'; return;
+  }
+  const button = $('alicevision-generate');
+  button.disabled = true;
+  target.textContent = 'Enviando fotografias e iniciando o pipeline Meshroom/AliceVision...';
+  try {
+    const form = new FormData();
+    files.forEach(file => form.append('images', file, file.name));
+    const started = await api('/api/alicevision/reconstruct/' + pid, {method:'POST', body:form});
+    target.textContent = 'Tarefa ' + started.job_id + ' iniciada. Acompanhando fotogrametria...';
+    let completed = false;
+    while (!completed) {
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      const job = await api('/api/alicevision/jobs/' + pid + '/' + started.job_id);
+      target.textContent = (job.message || job.stage || job.status) +
+        (Number.isFinite(job.progress) ? ' · ' + job.progress + '%' : '');
+      if (job.status === 'completed') {
+        completed = true;
+        const glb = document.createElement('a');
+        glb.href = job.artifact_url; glb.target = '_blank'; glb.rel = 'noopener';
+        glb.textContent = 'Abrir reconstrução GLB';
+        const metadata = document.createElement('a');
+        metadata.href = job.metadata_url; metadata.target = '_blank'; metadata.rel = 'noopener';
+        metadata.textContent = 'Ver relatório de fotogrametria';
+        const preview = document.createElement('button');
+        preview.type = 'button';
+        preview.textContent = 'Visualizar no palco (sem colisão)';
+        preview.addEventListener('click', async () => {
+          preview.disabled = true;
+          try { await showMapAnythingPreview(job.artifact_url); }
+          catch (error) { target.appendChild(document.createTextNode(' · Falha na prévia: ' + error.message)); }
+          finally { preview.disabled = false; }
+        });
+        const clearPreview = document.createElement('button');
+        clearPreview.type = 'button';
+        clearPreview.textContent = 'Remover prévia';
+        clearPreview.addEventListener('click', clearMapAnythingPreview);
+        target.replaceChildren(document.createTextNode('AliceVision concluído · '), glb,
+          document.createTextNode(' · '), metadata, document.createTextNode(' · '), preview,
+          document.createTextNode(' '), clearPreview);
+        const report = job.report || {};
+        const detail = document.createElement('p');
+        detail.textContent = (report.total_vertices || 0).toLocaleString() + ' vértices · ' +
+          (report.total_triangles || 0).toLocaleString() + ' triângulos · ' +
+          (report.input_count || files.length) + ' fotos · ' +
+          (report.textured_source ? 'malha texturizada' : 'malha sem textura confirmada');
+        target.appendChild(detail);
+      } else if (job.status === 'failed') {
+        completed = true;
+        target.textContent = 'Falha no AliceVision: ' + (job.message || 'erro não especificado');
+      }
+    }
+  } catch (error) {
+    target.textContent = 'Falha na reconstrução AliceVision: ' + error.message;
   } finally {
     button.disabled = false;
     refreshIntegratedAiStatus();
