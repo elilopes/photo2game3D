@@ -1150,7 +1150,139 @@ $("hybrid-review")?.addEventListener("click", async()=>{
  if(r.rendering.error)target.append(document.createTextNode(" · "+r.rendering.error));if(r.visual_critic.error)target.append(document.createTextNode(" · "+r.visual_critic.error));
  }catch(e){target.textContent="Avaliação falhou: "+e.message;}finally{button.disabled=false;}
 });
+
 const semanticViews = ["front","back","left","right","top","front_three_quarter"];
+
+// Interactive face-level mask editor. Selected triangles are kept per mesh and rendered as a
+// separate translucent overlay; source geometry/material/UVs are never mutated.
+const maskSelection = new Map();
+const maskOverlays = new Map();
+let maskEditorEnabled = false;
+let maskActive = false;
+const maskRaycaster = new THREE.Raycaster();
+const maskPointer = new THREE.Vector2();
+const maskStatus = $("mask-editor-status");
+function rebuildMaskOverlay(mesh) {
+  const selected = maskSelection.get(mesh);
+  const old = maskOverlays.get(mesh);
+  if (old) { scene.remove(old); old.geometry.dispose(); maskOverlays.delete(mesh); }
+  if (!selected?.size || !mesh.geometry?.attributes?.position) return;
+  const source = mesh.geometry, positions = source.attributes.position;
+  const points = [];
+  for (const faceIndex of selected) {
+    const ids = source.index
+      ? [source.index.getX(faceIndex*3),source.index.getX(faceIndex*3+1),source.index.getX(faceIndex*3+2)]
+      : [faceIndex*3,faceIndex*3+1,faceIndex*3+2];
+    for (const id of ids) points.push(new THREE.Vector3().fromBufferAttribute(positions,id).applyMatrix4(mesh.matrixWorld));
+  }
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  const overlay = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+    color:0x23d7a1,transparent:true,opacity:.58,depthTest:true,depthWrite:false,
+    side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2
+  }));
+  overlay.name="__photo2game_mask_overlay"; overlay.userData.maskOverlay=true;
+  scene.add(overlay); maskOverlays.set(mesh,overlay);
+}
+function updateMaskStatus() {
+  let count=0; for(const faces of maskSelection.values()) count+=faces.size;
+  if(maskStatus) maskStatus.textContent=(maskEditorEnabled?"Editor 3D ativo":"Editor 3D inativo")+" · "+count+" faces selecionadas. Clique para selecionar; Shift adiciona; Alt remove.";
+}
+function maskHit(event) {
+  const rect=renderer.domElement.getBoundingClientRect();
+  maskPointer.set(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);
+  maskRaycaster.setFromCamera(maskPointer,camera);
+  const targets=[];
+  scene.traverse(o=>{if(o.isMesh&&!o.userData.maskOverlay&&o.visible&&o.geometry?.attributes?.position)targets.push(o);});
+  return maskRaycaster.intersectObjects(targets,false)[0]||null;
+}
+renderer.domElement.addEventListener("pointerdown",event=>{
+  if(!maskEditorEnabled||!maskActive||event.button!==0)return;
+  const hit=maskHit(event); if(!hit||hit.faceIndex==null)return;
+  const mesh=hit.object;
+  if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
+  const faces=maskSelection.get(mesh),mode=$("mask-edit-mode")?.value||"select";
+  const remove=mode==="erase"||event.altKey;
+  if(remove)faces.delete(hit.faceIndex);else faces.add(hit.faceIndex);
+  rebuildMaskOverlay(mesh);updateMaskStatus();
+});
+$("mask-editor-toggle")?.addEventListener("click",()=>{
+  maskEditorEnabled=!maskEditorEnabled;maskActive=maskEditorEnabled;
+  $("mask-editor-toggle").classList.toggle("on",maskEditorEnabled);
+  renderer.domElement.style.cursor=maskEditorEnabled?"crosshair":"";
+  updateMaskStatus();
+});
+$("mask-editor-clear")?.addEventListener("click",()=>{
+  for(const [mesh,overlay] of maskOverlays){scene.remove(overlay);overlay.geometry.dispose();}
+  maskOverlays.clear();maskSelection.clear();updateMaskStatus();
+});
+function editMaskContours(expand) {
+  // One-ring face adjacency based on shared vertex edges. This preserves the original mesh.
+  for(const [mesh,faces] of maskSelection){
+    const index=mesh.geometry.index;
+    if(!index)continue;
+    const edgeFaces=new Map();
+    for(let f=0;f<index.count/3;f++){
+      const v=[index.getX(f*3),index.getX(f*3+1),index.getX(f*3+2)];
+      for(let e=0;e<3;e++){const key=[v[e],v[(e+1)%3]].sort((a,b)=>a-b).join(":");if(!edgeFaces.has(key))edgeFaces.set(key,[]);edgeFaces.get(key).push(f);}
+    }
+    const neighbors=new Map();
+    for(const linked of edgeFaces.values())for(const a of linked)for(const b of linked)if(a!==b){if(!neighbors.has(a))neighbors.set(a,new Set());neighbors.get(a).add(b);}
+    if(expand){const next=new Set(faces);for(const f of faces)for(const n of neighbors.get(f)||[])next.add(n);faces.clear();for(const f of next)faces.add(f);}
+    else{const next=new Set([...faces].filter(f=>[...(neighbors.get(f)||[])].every(n=>faces.has(n))));faces.clear();for(const f of next)faces.add(f);}
+    rebuildMaskOverlay(mesh);
+  }
+  updateMaskStatus();
+}
+$("mask-contour-expand")?.addEventListener("click",()=>editMaskContours(true));
+$("mask-contour-contract")?.addEventListener("click",()=>editMaskContours(false));
+
+async function captureSemanticViews() {
+  const box=new THREE.Box3();scene.traverse(o=>{if(o.isMesh&&!o.userData.maskOverlay&&o.visible)box.expandByObject(o);});
+  if(box.isEmpty())throw new Error("A cena não contém malhas 3D visíveis.");
+  const center=box.getCenter(new THREE.Vector3()),radius=Math.max(box.getSize(new THREE.Vector3()).length()*1.8,1);
+  const dirs=[[0,0,1],[0,0,-1],[-1,0,0],[1,0,0],[0,1,0],[1,.65,1]];
+  const upHints=[[0,1,0],[0,1,0],[0,1,0],[0,1,0],[0,0,-1],[0,1,0]];
+  const original={position:camera.position.clone(),quaternion:camera.quaternion.clone(),aspect:camera.aspect,fov:camera.fov};
+  const size=768,files=[];
+  const overlayVisibility=[];
+  scene.traverse(o=>{if(o.userData.maskOverlay){overlayVisibility.push([o,o.visible]);o.visible=false;}});
+  try{
+    renderer.setSize(size,size,false);camera.aspect=1;camera.fov=2*Math.atan(1/(2*.92))*(180/Math.PI);camera.updateProjectionMatrix();
+    for(let i=0;i<dirs.length;i++){
+      const dir=new THREE.Vector3(...dirs[i]).normalize();
+      camera.position.copy(center).addScaledVector(dir,radius);
+      camera.up.set(...upHints[i]);camera.lookAt(center);camera.updateMatrixWorld(true);
+      renderer.render(scene,camera);
+      const blob=await new Promise(resolve=>renderer.domElement.toBlob(resolve,"image/png"));
+      if(!blob)throw new Error("Não foi possível capturar a vista "+semanticViews[i]);
+      files.push(new File([blob],semanticViews[i]+".png",{type:"image/png"}));
+    }
+  }finally{
+    for(const [o,v] of overlayVisibility)o.visible=v;
+    camera.position.copy(original.position);camera.quaternion.copy(original.quaternion);
+    camera.aspect=original.aspect;camera.fov=original.fov;camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth,window.innerHeight);renderer.render(scene,camera);
+  }
+  return files;
+}
+$("mask-text-select")?.addEventListener("click",async()=>{
+  const target=$("mask-text-status"),prompt=$("mask-text-prompt")?.value.trim(),version=$("hybrid-version")?.value.trim();
+  if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe a versão híbrida.";return;}
+  if(!prompt){target.textContent="Digite a parte que deseja selecionar.";return;}
+  const button=$("mask-text-select");button.disabled=true;
+  try{
+    target.textContent="Capturando seis vistas e executando GroundingDINO + SAM2...";
+    const images=await captureSemanticViews(),fd=new FormData();
+    fd.append("prompt",prompt);fd.append("label",prompt);fd.append("min_votes","1");
+    images.forEach((file,i)=>fd.append("image_"+semanticViews[i],file,file.name));
+    const result=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/text-prompt",{method:"POST",body:fd})).result;
+    const select=$("semantic-region-select");select.replaceChildren();
+    for(const region of result.regions||[]){const option=document.createElement("option");option.value=region.region_id;option.textContent=region.label+" · "+region.face_count+" faces";select.append(option);}
+    target.textContent="Seleção textual concluída: "+(result.regions||[]).length+" região(ões). Agora use o pincel para corrigir a seleção no viewer.";
+  }catch(e){target.textContent="Seleção textual indisponível: "+e.message;}
+  finally{button.disabled=false;}
+});
+
 $("semantic-build-views")?.addEventListener("click", async () => {
  const target=$("semantic-views-result"),version=$("hybrid-version")?.value.trim();
  if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe a versão híbrida.";return;}
