@@ -111,7 +111,7 @@ O módulo `semantic_surface_segmentation.py` permite localizar portas, janelas, 
 ### Fluxo
 
 1. Na seção **Segmentação semântica de superfícies contínuas**, informe uma versão híbrida e gere os seis mapas de IDs de triângulos/depth buffer: frontal, traseira, esquerda, direita, superior e frontal 3/4.
-2. Gere uma máscara binária PNG para cada vista usando SAM/SAM2, Grounded-SAM ou anotação manual. A máscara deve usar exatamente o enquadramento e a resolução de 512×512 do mapa correspondente: branco = região semântica; preto = restante.
+2. Gere uma máscara binária PNG para cada vista usando SAM/SAM2, Grounded-SAM ou anotação manual. A máscara deve usar exatamente o enquadramento e a resolução de 768×768 do mapa correspondente: branco = região semântica; preto = restante.
 3. Envie as seis máscaras e o rótulo semântico. A API projeta os pixels positivos para os IDs de face visíveis, combina evidências por câmera e agrupa faces selecionadas em regiões conectadas.
 4. Selecione uma região e aplique escala, translação ou rotação local. A nova versão é imutável e requer nova renderização, avaliação e aprovação visual.
 
