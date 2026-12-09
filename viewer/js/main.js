@@ -280,8 +280,9 @@ async function openProject(id) {
     if (meta?.house) next.objects = next.objects.filter(o => o.type !== 'house' && o.type !== 'rowhouse');
   }
   setProject(next, id);
+  const approvedGeometryLoaded = await loadApprovedRapierGeometry(id).catch(error => { console.warn('Geometria Rapier aprovada não carregada:', error); return false; });
   replaceUrl(id);
-  setStatus(`Projeto ${id} aberto · ${S.objects.length} objetos`);
+  setStatus(`Projeto ${id} aberto · ${S.objects.length} objetos` + (approvedGeometryLoaded ? ' · geometria Rapier aprovada ativa' : ''));
 }
 
 // GLB que já existe (teste secundário): não é uma foto, então não há relevo nem chão procedural.
@@ -628,6 +629,64 @@ for (const k of modelKeys) {
   });
 }
 refreshModelStatus();
+
+
+async function loadApprovedRapierGeometry(projectId) {
+  const manifest = await api('/api/geometry/rapier/approved/' + projectId);
+  if (!manifest.approved) return false;
+  const [gltf, colliderData] = await Promise.all([
+    gltfLoader.loadAsync(manifest.model_url), api(manifest.colliders_url),
+  ]);
+  if (!Array.isArray(colliderData.parts) || !colliderData.parts.length) {
+    throw new Error('Manifesto aprovado sem partes convexas válidas.');
+  }
+  stage.setExternal(gltf.scene, colliderData.parts);
+  return true;
+}
+
+$('rapier-approve-confirm')?.addEventListener('change', event => {
+  $('rapier-approve-apply').disabled = !event.currentTarget.checked;
+});
+
+$('rapier-decompose-run')?.addEventListener('click', async () => {
+  const target=$('rapier-decompose-result'), button=$('rapier-decompose-run');
+  if (!pid || pid==='novo') { target.textContent='Abra um projeto antes de gerar colliders.'; return; }
+  const path=$('rapier-collider-path')?.value.trim();
+  button.disabled=true; target.textContent='Executando decomposição convexa CoACD...';
+  try {
+    const response=await api('/api/geometry/rapier/decompose/'+pid,{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({path,max_hulls:Number($('rapier-max-hulls')?.value||32),
+        threshold:Number($('rapier-threshold')?.value||0.05)})});
+    const result=response.result; target.replaceChildren();
+    const summary=document.createElement('p');
+    summary.textContent=result.hull_count+' hulls convexos · '+result.total_vertices+
+      ' vértices · origem preservada. '+result.warning;
+    target.appendChild(summary);
+    for (const [label,url] of [['Prévia dos colliders',result.preview_url],['JSON Rapier',result.url]]) {
+      const a=document.createElement('a'); a.href=url; a.target='_blank'; a.rel='noopener'; a.textContent=label;
+      target.appendChild(a); target.appendChild(document.createElement('br'));
+    }
+    $('rapier-approve-confirm').checked=false; $('rapier-approve-apply').disabled=true;
+  } catch(error) { target.textContent='Decomposição não concluída: '+error.message; }
+  finally { button.disabled=false; }
+});
+
+$('rapier-approve-apply')?.addEventListener('click', async () => {
+  const target=$('rapier-approve-result'), button=$('rapier-approve-apply');
+  if (!pid || pid==='novo') { target.textContent='Abra um projeto antes de aprovar.'; return; }
+  if (!$('rapier-approve-confirm')?.checked) { target.textContent='Marque a aprovação explícita após revisar os colliders.'; return; }
+  button.disabled=true; target.textContent='Registrando aprovação e integrando geometria...';
+  try {
+    const path=$('rapier-collider-path')?.value.trim();
+    await api('/api/geometry/rapier/approve/'+pid,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({path,approved:true})});
+    await loadApprovedRapierGeometry(pid);
+    target.textContent='Geometria aprovada integrada à cena principal. Colliders convexos ativos no Rapier; a malha visual original foi preservada.';
+    setStatus('Geometria aprovada e integrada à cena principal.');
+  } catch(error) { target.textContent='Integração não concluída: '+error.message; }
+  finally { button.disabled=false; }
+});
 
 function clearMapAnythingPreview() {
   if (!mapAnythingPreview) return;
