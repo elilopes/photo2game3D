@@ -16,7 +16,7 @@ import trimesh
 from PIL import Image
 
 VIEWS = ("front", "back", "left", "right", "top", "front_three_quarter")
-DEFAULT_RESOLUTION = 512
+DEFAULT_RESOLUTION = 768
 MAX_FACES = 300_000
 
 
