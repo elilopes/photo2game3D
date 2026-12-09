@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import traceback
+import zipfile
 from pathlib import Path
 
 
@@ -105,9 +106,15 @@ def main() -> int:
         }
         metadata_path = output_dir / "alicevision_metadata.json"
         metadata_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        workspace_path = output_dir.parent / "meshroom_workspace.zip"
+        with zipfile.ZipFile(workspace_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
+            for source in sorted(output_dir.parent.rglob("*")):
+                if source.is_file() and source != workspace_path:
+                    archive.write(source, source.relative_to(output_dir.parent).as_posix())
         write_status(status_path, status="completed", stage="completed", progress=100,
-                     message="Reconstrução fotogramétrica concluída.", artifact_file=glb_path.name,
-                     metadata_file=metadata_path.name, report=report)
+                     message="Reconstrução fotogramétrica concluída; projeto Meshroom e workspace empacotados.",
+                     artifact_file=glb_path.name, metadata_file=metadata_path.name,
+                     project_file=graph.name, workspace_file=workspace_path.name, report=report)
         return 0
     except Exception as exc:
         write_status(status_path, status="failed", stage="failed", progress=100,
