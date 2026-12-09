@@ -22,6 +22,7 @@ import time
 import subprocess
 import sys
 import uuid
+import trimesh
 import zipfile
 
 from flask import Flask, abort, jsonify, request, send_from_directory
