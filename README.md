@@ -487,7 +487,7 @@ pip install open3d trimesh
 - **CloudCompare:** instale o aplicativo e disponibilize CloudCompare/CloudCompare.exe no PATH.
 - **PCL:** instale PCL e os bindings Python compatíveis com a versão do Python e do compilador do ambiente; o módulo usado pelo adaptador é pcl. O projeto não baixa nem compila PCL automaticamente.
 
-A ausência de MeshLab, CloudCompare ou PCL não bloqueia o pipeline Open3D/Trimesh. Os endpoints retornam erro explícito quando uma ferramenta solicitada não está instalada.
+A ausência de MeshLab, CloudCompare ou PCL não bloqueia o pipeline Open3D/Trimesh. Os endpoints retornam erro explícito quando uma ferramenta solicitada não está instalada. O workflow Open3D fusion safety tests verifica compilação, validação Trimesh e testes dos adaptadores sem exigir a instalação dos três aplicativos externos.
 
 **Limitações:** os adaptadores de MeshLab e CloudCompare chamam os executáveis locais; o CI de sintaxe não substitui teste com esses programas instalados. PCL está integrado para StatisticalOutlierRemoval, não para registro ICP nesta etapa. CloudCompare gera uma nuvem amostrada; não é tratado como motor de fusão de malhas. A validação geométrica não garante que um collider seja seguro ou adequado para o jogo.
 
