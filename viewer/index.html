@@ -255,6 +255,23 @@
       <button id="geometry-pcl-run" style="width:100%">Filtrar outliers com PCL</button>
       <div id="geometry-clean-result" class="muted"></div>
     </section>
+
+    <section class="ai-model-card">
+      <div class="ai-model-title"><span>Decomposição convexa e colliders Rapier</span><span class="muted">CoACD · aprovação manual</span></div>
+      <p>Gera colliders convexos estáticos separados da malha visual. A geometria só entra na cena principal depois da aprovação explícita.</p>
+      <label>Malha visual candidata (caminho relativo ao projeto)
+        <input id="rapier-collider-path" type="text" value="geometry/fusion/geometria_unificada_open3d.glb">
+      </label>
+      <div class="ai-model-actions">
+        <label>Máximo de hulls <input id="rapier-max-hulls" type="number" min="1" max="64" value="32"></label>
+        <label>Threshold <input id="rapier-threshold" type="number" min="0.001" max="0.2" step="0.001" value="0.05"></label>
+      </div>
+      <button id="rapier-decompose-run" style="width:100%">Gerar decomposição convexa</button>
+      <div id="rapier-decompose-result" class="muted">Requer o pacote opcional Python coacd.</div>
+      <label class="ai-enable-row"><input id="rapier-approve-confirm" type="checkbox"> Revisei a prévia e aprovo a integração na cena física e visual.</label>
+      <button id="rapier-approve-apply" style="width:100%" disabled>Aprovar e integrar na cena principal</button>
+      <div id="rapier-approve-result" class="muted"></div>
+    </section>
     </section>
     <h3>Construção de ambientes 3D</h3>
     <section class="ai-model-card">
