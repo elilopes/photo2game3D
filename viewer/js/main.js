@@ -534,11 +534,20 @@ async function refreshIntegratedAiStatus() {
           ? 'API Hugging Face configurada; requer token válido e disponibilidade do provedor.'
           : 'Transformers local disponível; os pesos podem ser baixados/carregados na primeira inferência.')
       : 'Configure o ambiente local (PyTorch + Transformers) ou HF_TOKEN para usar a API do Hugging Face.';
+    const mapStatus = await api('/api/mapanything/status');
+    setIndicator('mapanything-check', Boolean(mapStatus.available),
+      mapStatus.available ? 'Ambiente isolado disponível' : 'Ambiente não configurado');
+    $('mapanything-info').textContent = mapStatus.model_id + ' · Checkpoint Apache 2.0 · ' +
+      (mapStatus.torch ? ('PyTorch ' + mapStatus.torch.torch + (mapStatus.torch.cuda ? ' · CUDA disponível' : ' · CPU')) : mapStatus.detail);
+    const mapToggle = $('enable-mapanything');
+    if (mapToggle) mapToggle.checked = mapStatus.enabled !== false;
   } catch (error) {
     setIndicator('depth-ai-check', false, 'Não foi possível verificar');
     setIndicator('segmentation-ai-check', false, 'Não foi possível verificar');
     $('depth-ai-info').textContent = error.message;
     $('segmentation-ai-info').textContent = error.message;
+    if ($('mapanything-info')) $('mapanything-info').textContent = error.message;
+    if ($('mapanything-check')) setIndicator('mapanything-check', false, 'Não foi possível verificar');
   }
 }
 async function refreshModelStatus(key = null) {
@@ -554,6 +563,23 @@ async function refreshModelStatus(key = null) {
     $aiModalStatus.textContent = 'Verificação concluída.';
   } catch (error) { $aiModalStatus.textContent = 'Erro ao consultar modelos: ' + error.message; }
 }
+$('enable-mapanything')?.addEventListener('change', async event => {
+  const toggle = event.currentTarget;
+  toggle.disabled = true;
+  try {
+    const result = await api('/api/models/settings', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({settings:{mapanything:toggle.checked}})
+    });
+    $aiModalStatus.textContent = result.settings.mapanything
+      ? 'MapAnything habilitado para as próximas reconstruções.'
+      : 'MapAnything desativado.';
+  } catch (error) {
+    toggle.checked = !toggle.checked;
+    $aiModalStatus.textContent = 'Não foi possível salvar MapAnything: ' + error.message;
+  } finally { toggle.disabled = false; }
+});
+
 for (const k of modelKeys) {
   const toggle = $('enable-' + k);
   toggle?.addEventListener('change', async () => {
@@ -588,6 +614,56 @@ for (const k of modelKeys) {
   });
 }
 refreshModelStatus();
+
+$('mapanything-generate')?.addEventListener('click', async () => {
+  const files = [...($('mapanything-photos')?.files || [])];
+  const target = $('mapanything-result');
+  if (!pid || pid === 'novo') { target.textContent = 'Gere primeiro um projeto enviando uma foto.'; return; }
+  if (files.length < 2 || files.length > 30) {
+    target.textContent = 'Selecione de 2 a 30 fotografias do mesmo ambiente.'; return;
+  }
+  const button = $('mapanything-generate');
+  button.disabled = true;
+  target.textContent = 'Enviando fotografias e iniciando o worker MapAnything...';
+  try {
+    const form = new FormData();
+    files.forEach(file => form.append('images', file, file.name));
+    const started = await api('/api/mapanything/reconstruct/' + pid, {method:'POST', body:form});
+    target.textContent = 'Tarefa ' + started.job_id + ' iniciada. Aguardando inferência...';
+    let completed = false;
+    while (!completed) {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      const job = await api('/api/mapanything/jobs/' + pid + '/' + started.job_id);
+      target.textContent = (job.message || job.stage || job.status) +
+        (Number.isFinite(job.progress) ? ' · ' + job.progress + '%' : '');
+      if (job.status === 'completed') {
+        completed = true;
+        const glb = document.createElement('a');
+        glb.href = job.artifact_url; glb.target = '_blank'; glb.rel = 'noopener';
+        glb.textContent = 'Abrir reconstrução GLB';
+        const metadata = document.createElement('a');
+        metadata.href = job.metadata_url; metadata.target = '_blank'; metadata.rel = 'noopener';
+        metadata.textContent = 'Ver relatório de geometria';
+        target.replaceChildren(document.createTextNode('MapAnything concluído · '), glb,
+          document.createTextNode(' · '), metadata);
+        const summary = job.report || {};
+        const detail = document.createElement('p');
+        detail.textContent = (summary.total_vertices || 0).toLocaleString() + ' vértices · ' +
+          (summary.total_triangles || 0).toLocaleString() + ' triângulos · ' +
+          (summary.input_count || files.length) + ' vistas';
+        target.appendChild(detail);
+      } else if (job.status === 'failed') {
+        completed = true;
+        target.textContent = 'Falha no MapAnything: ' + (job.message || 'erro não especificado');
+      }
+    }
+  } catch (error) {
+    target.textContent = 'Falha na reconstrução MapAnything: ' + error.message;
+  } finally {
+    button.disabled = false;
+    refreshIntegratedAiStatus();
+  }
+});
 
 $('multiview-generate')?.addEventListener('click', async () => {
   const files=[...($('multiview-photos')?.files || [])], target=$('multiview-result');
