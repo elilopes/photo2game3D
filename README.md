@@ -418,6 +418,21 @@ O campo `path` deve apontar para um arquivo de malha dentro da pasta do próprio
 **Limite desta etapa:** simplificação e limpeza não reconstroem superfícies ausentes nem recuperam a geometria oculta na fotografia. Fusão TSDF/ICP exige imagens de múltiplas vistas, poses e calibração consistentes; por isso não é executada sobre uma foto única nem é simulada com dados inventados.
 
 
+### Fusão multivista: MapAnything + Meshroom/AliceVision
+
+A etapa adicional open3d_fusion.py combina os dois GLBs candidatos concluídos em uma geometria independente. Ela não altera cenario.glb, os GLBs originais, o projeto .mg nem os arquivos intermediários dos motores.
+
+1. Execute MapAnything e Meshroom/AliceVision no mesmo projeto e aguarde ambas as tarefas concluírem.
+2. No painel **Gerenciar IA**, use **Alinhar e fundir os dois candidatos**.
+3. O pipeline estima a razão de escala inicial pelos diagonais das caixas delimitadoras, centraliza as malhas, executa registro global FPFH/RANSAC e refinamento ICP ponto-a-plano.
+4. Os pontos alinhados são combinados, reduzidos por voxel, filtrados por outliers e reconstruídos como uma única superfície Poisson. A malha recebe limpeza topológica e simplificação.
+5. O resultado fica em projects/<id>/geometry/fusion/geometria_unificada_open3d.glb e os indicadores de alinhamento/fusão são registrados em meta.json.
+
+API: POST /api/geometry/fuse/<project_id> com JSON contendo mapanything_job_id, alicevision_job_id, voxel_size (0.002–0.25) e target_triangles (1.000–500.000). O GLB é um candidato sem textura para inspeção; a prévia do viewer não cria colliders Rapier e não substitui automaticamente a cena editável ou a exportação.
+
+**Confiabilidade e limites:** a escala SfM do Meshroom pode ser arbitrária. A normalização inicial por bounding box é uma estimativa, não calibração métrica; FPFH/RANSAC e ICP precisam convergir e o endpoint rejeita registros com fitness baixo. As superfícies duplicadas são consolidadas por voxelização e uma reconstrução Poisson, não por uma operação booleana exata entre sólidos. Poisson pode suavizar estruturas finas ou fechar pequenas aberturas. Áreas não observadas continuam ausentes. Valide visualmente o candidato e confira ransac_fitness, icp_fitness, icp_inlier_rmse e o fator de escala antes de utilizá-lo.
+
+
 ## Reconstrução métrica multivista com MapAnything
 
 O MapAnything é integrado como um motor opcional e isolado. O servidor Flask não importa PyTorch nem MapAnything diretamente: ele verifica um executável Python dedicado, recebe de 2 a 30 fotografias do mesmo ambiente, cria uma tarefa assíncrona e inicia `mapanything_worker.py` nesse ambiente.
