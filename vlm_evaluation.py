@@ -213,7 +213,7 @@ def evaluate_visual(project_dir,category,images,reference=None,components=None):
      ref=ref.convert("RGB"); ref.thumbnail((tile[0]-12,tile[1]-38))
      x=2*tile[0]+(tile[0]-ref.width)//2; y=tile[1]+28; sheet.paste(ref,(x,y)); draw.text((2*tile[0]+8,tile[1]+7),"reference",fill=(255,255,255))
    answer=m.answer_question(sheet,prompt,t)
-   data=parse_answer(answer)
+   data=bind_component_targets(parse_answer(answer),components)
    return {"available":True,"status":"completed","provider":model_id,"provider_id":provider,
     "scores":data["scores"],"issues":data["issues"],"corrections":data["corrections"],
     "cross_view_consistency":data["cross_view_consistency"],"uncertainties":data["uncertainties"],
