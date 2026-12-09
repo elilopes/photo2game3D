@@ -1035,16 +1035,21 @@ def hybrid_semantic_project(pid, version):
                 abort(400, "Envie uma máscara PNG para cada uma das seis vistas. Ausente: " + view)
             upload.stream.seek(0, os.SEEK_END); size = upload.stream.tell(); upload.stream.seek(0)
             if size > 12 * 1024 * 1024: abort(413, "Máscara excede 12 MB: " + view)
+            expected = int(json.loads(manifest.read_text(encoding="utf-8"))["resolution"])
             try:
-                image = Image.open(upload.stream).convert("L")
+                with Image.open(upload.stream) as source_mask:
+                    if source_mask.format != "PNG" or source_mask.size != (expected, expected):
+                        abort(400, f"Máscara {view} deve ser PNG de {expected}x{expected} pixels.")
+                    image = source_mask.convert("L")
+            except HTTPException:
+                raise
             except Exception:
                 abort(400, "Máscara inválida: " + view)
-            expected = int(json.loads(manifest.read_text(encoding="utf-8"))["resolution"])
-            if image.size != (expected, expected):
-                abort(400, f"Máscara {view} deve ter {expected}x{expected} pixels.")
             path = mask_dir / f"{view}.png"; image.save(path, "PNG"); masks[view] = path
-        result = semantic.project_semantic_masks(version_dir, label, masks,
-                    min_votes=int(request.form.get("min_votes", "1")))
+        min_votes = int(request.form.get("min_votes", "1"))
+        if min_votes < 1 or min_votes > 6:
+            abort(400, "Votos mínimos deve estar entre 1 e 6.")
+        result = semantic.project_semantic_masks(version_dir, label, masks, min_votes=min_votes)
         return jsonify(ok=True, result=result)
     except HTTPException:
         raise
