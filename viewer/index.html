@@ -228,6 +228,33 @@
       <button id="geometry-fusion-run" style="width:100%">Alinhar e fundir os dois candidatos</button>
       <div id="geometry-fusion-result" class="muted">Conclua primeiro uma tarefa MapAnything e uma tarefa Meshroom/AliceVision neste projeto.</div>
     </section>
+    <section class="ai-model-card">
+      <div class="ai-model-title"><span>Validação e limpeza geométrica</span><span class="muted">Trimesh · MeshLab · CloudCompare · PCL</span></div>
+      <p>Inspecione a qualidade da malha, detecte faces degeneradas/duplicadas, componentes desconectados, orientação e fechamento. Ferramentas externas são opcionais e só executam quando detectadas no servidor.</p>
+      <label>Arquivo relativo dentro do projeto
+        <input id="geometry-validation-path" type="text" value="geometry/fusion/geometria_unificada_open3d.glb">
+      </label>
+      <div class="ai-model-actions">
+        <button id="geometry-tools-refresh">Verificar ferramentas</button>
+        <button id="geometry-validate-run">Validar com Trimesh</button>
+      </div>
+      <label class="ai-enable-row"><input type="checkbox" id="geometry-use-meshlab"> Executar limpeza MeshLab durante a validação</label>
+      <label class="ai-enable-row"><input type="checkbox" id="geometry-use-cloudcompare"> Gerar nuvem amostrada com CloudCompare</label>
+      <div id="geometry-toolchain-status" class="muted">Clique em “Verificar ferramentas” para consultar o ambiente do servidor.</div>
+      <div id="geometry-validation-result" class="muted"></div>
+      <label>Motor para gerar uma malha limpa
+        <select id="geometry-clean-engine">
+          <option value="trimesh">Trimesh — limpeza básica e validação</option>
+          <option value="meshlab">MeshLab — filtros topológicos e simplificação</option>
+        </select>
+      </label>
+      <button id="geometry-clean-run" style="width:100%">Gerar candidato limpo separado</button>
+      <label>Nuvem de pontos para PCL (PLY / PCD / XYZ / PTS)
+        <input id="geometry-pcl-path" type="text" value="geometry/validation/cloudcompare_sample.ply">
+      </label>
+      <button id="geometry-pcl-run" style="width:100%">Filtrar outliers com PCL</button>
+      <div id="geometry-clean-result" class="muted"></div>
+    </section>
     </section>
     <h3>Construção de ambientes 3D</h3>
     <section class="ai-model-card">
