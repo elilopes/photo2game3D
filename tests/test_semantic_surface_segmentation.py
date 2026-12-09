@@ -62,6 +62,24 @@ class SemanticSurfaceSegmentationTests(unittest.TestCase):
             self.assertEqual(len(result["camera_evidence"]), 6)
             self.assertTrue((version / "segmentation" / "semantic_regions.json").is_file())
 
+    def test_manual_face_selection_persists_region_and_camera_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            scene, _ = self._grid_scene()
+            source = Path(tmp) / "source.glb"
+            scene.export(source)
+            version = Path(tmp) / "hybrid" / "v123"
+            version.mkdir(parents=True)
+            (version / "hybrid.glb").write_bytes(source.read_bytes())
+            built = semantic.build_face_id_views(version / "hybrid.glb", version / "segmentation", 96)
+            camera = built["views"]["front"]["camera"]
+            self.assertEqual(len(camera["eye"]), 3)
+            result = semantic.project_manual_face_selection(version, "janela", [{
+                "node": "continuous_facade", "geometry": "",
+                "face_indices": [0, 1, 2, 3]
+            }])
+            self.assertEqual(sum(r["face_count"] for r in result["regions"]), 4)
+            self.assertEqual(len(result["selected_face_ids"]), 4)
+
     def test_local_refinement_preserves_topology_uv_and_material(self):
         with tempfile.TemporaryDirectory() as tmp:
             scene, original_mesh = self._grid_scene()
