@@ -220,6 +220,19 @@
       <button id="alicevision-generate" style="width:100%">Reconstruir ambiente com AliceVision</button>
       <div id="alicevision-result" class="muted"></div>
     <section class="ai-model-card">
+ <div class="ai-model-title"><span>Pipeline híbrido de ativos 3D</span><span id="hybrid-status" class="muted">Verificando</span></div>
+ <p>Gera candidatos procedurais e, com imagem de referência, tenta também os motores Image-to-3D habilitados. Originais e versões anteriores permanecem separados.</p>
+ <label>Categoria <select id="hybrid-category"><option value="house">Casa / edifício</option><option value="tree">Árvore</option><option value="pine">Pinheiro</option><option value="rock">Rocha</option><option value="barrel">Barril</option><option value="column">Coluna</option><option value="crate">Caixa / objeto</option></select></label>
+ <label>Imagem de referência (opcional) <input id="hybrid-reference" type="file" accept="image/*"></label>
+ <label>Parâmetros JSON <textarea id="hybrid-parameters" rows="3">{"width":6,"depth":5,"height":3.2,"roof_height":1.8}</textarea></label>
+ <button id="hybrid-generate" style="width:100%">Gerar candidato híbrido</button><div id="hybrid-result" class="muted"></div>
+ <label>Versão <input id="hybrid-version" type="text" placeholder="v..."></label>
+ <label>Notas de correção <textarea id="hybrid-corrections" rows="2"></textarea></label>
+ <div class="ai-model-actions"><button id="hybrid-review">Renderizar 6 vistas e avaliar</button><button id="hybrid-refine">Criar nova revisão</button></div>
+ <div id="hybrid-review-result" class="muted"></div><button id="hybrid-approve" style="width:100%">Aprovar versão visual</button>
+ <p class="muted">A aprovação visual é independente da decomposição convexa e da aprovação física Rapier.</p>
+</section>
+<section class="ai-model-card">
       <div class="ai-model-title"><span>Fusão geométrica Open3D</span><span class="muted">Candidato unificado</span></div>
       <p>Alinha os GLBs concluídos do MapAnything e do Meshroom/AliceVision com FPFH + RANSAC + ICP. Consolida superfícies sobrepostas por voxels e reconstrução Poisson, gerando um novo GLB sem alterar os candidatos de origem.</p>
       <label>Voxel de fusão (unidades da cena)
