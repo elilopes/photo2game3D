@@ -256,7 +256,35 @@
  </label>
  <div class="ai-model-actions"><button id="hybrid-review">Renderizar 6 vistas e avaliar</button><button id="hybrid-refine">Criar nova revisão</button></div>
  <div id="hybrid-review-result" class="muted"></div>
- <div id="hybrid-components" class="muted"></div><button id="hybrid-approve" style="width:100%">Aprovar versão visual</button>
+ <div id="hybrid-components" class="muted"></div>
+ <section class="ai-model-card" id="semantic-surface-panel">
+  <strong>Segmentação semântica de superfícies contínuas</strong>
+  <p>Gera mapas de IDs de triângulos e profundidade nas seis câmeras. Produza uma máscara binária por vista com SAM/SAM2, Grounded-SAM ou anotação manual: branco identifica a região; preto é o restante. Cada máscara deve manter exatamente o enquadramento e os pixels do mapa de IDs.</p>
+  <button id="semantic-build-views" style="width:100%">Gerar mapas de faces das seis câmeras</button>
+  <div id="semantic-views-result" class="muted"></div>
+  <label>Nome semântico da região <input id="semantic-label" type="text" value="porta" maxlength="100"></label>
+  <label>Votos mínimos entre câmeras <input id="semantic-min-votes" type="number" min="1" max="6" value="1"></label>
+  <div class="ai-model-title"><strong>Máscaras binárias PNG (512 × 512)</strong><span class="muted">Uma por câmera</span></div>
+  <label>Frontal <input id="semantic-mask-front" type="file" accept="image/png"></label>
+  <label>Traseira <input id="semantic-mask-back" type="file" accept="image/png"></label>
+  <label>Lateral esquerda <input id="semantic-mask-left" type="file" accept="image/png"></label>
+  <label>Lateral direita <input id="semantic-mask-right" type="file" accept="image/png"></label>
+  <label>Superior <input id="semantic-mask-top" type="file" accept="image/png"></label>
+  <label>Frontal 3/4 <input id="semantic-mask-front_three_quarter" type="file" accept="image/png"></label>
+  <button id="semantic-project-masks" style="width:100%">Projetar as seis máscaras nas faces 3D</button>
+  <div id="semantic-project-result" class="muted"></div>
+  <label>Região detectada <select id="semantic-region-select"><option value="">Projete as máscaras primeiro</option></select></label>
+  <label>Operação local <select id="semantic-operation"><option value="scale">Escala local</option><option value="translate">Translação local</option><option value="rotate">Rotação local</option></select></label>
+  <label>Eixo <select id="semantic-axis"><option value="all">Todos</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+  <label>Fator (escala), deslocamento (translação) ou graus (rotação)
+   <input id="semantic-value" type="number" min="-0.25" max="1.2" step="0.01" value="1.05">
+  </label>
+  <label>Anéis de suavização na borda <input id="semantic-falloff" type="number" min="1" max="12" value="3"></label>
+  <button id="semantic-refine" style="width:100%">Criar nova versão com edição localizada</button>
+  <div id="semantic-refine-result" class="muted"></div>
+  <p class="muted">A edição mantém a topologia e a continuidade com pesos suaves na borda; UVs, materiais e cores por face são preservados. Máscaras são entradas externas: o sistema não declara SAM/SAM2 instalado ou executado automaticamente. Regiões ocultas não são inferidas.</p>
+ </section>
+ <button id="hybrid-approve" style="width:100%">Aprovar versão visual</button>
  <p class="muted">A aprovação visual é independente da decomposição convexa e da aprovação física Rapier.</p>
 </section>
 <section class="ai-model-card">
