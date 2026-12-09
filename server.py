@@ -480,6 +480,70 @@ def process_project_geometry(pid):
 
 
 
+
+@app.post("/api/geometry/clean/<pid>")
+def clean_project_geometry(pid):
+    folder = project_dir(pid)
+    data = request.get_json(silent=True) or {}
+    try:
+        relative_path = data.get("path", "geometry/fusion/geometria_unificada_open3d.glb")
+        source = open3d_geometry.resolve_project_file(pid, relative_path)
+        engine = str(data.get("engine", "trimesh")).lower()
+        target_triangles = data.get("target_triangles", 180000)
+        output_dir = folder / "geometry" / "cleaning"
+        if engine == "trimesh":
+            result = geometry_toolchain.clean_with_trimesh(source, output_dir, target_triangles)
+        elif engine == "meshlab":
+            result = geometry_toolchain.clean_with_meshlab(source, output_dir, target_triangles)
+        else:
+            raise ValueError("Motor de limpeza inválido. Use trimesh ou meshlab.")
+        result["url"] = f"/projects/{pid}/geometry/cleaning/{result['artifact_file']}"
+        meta_path = folder / "meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["geometry_cleaning"] = result
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(ok=True, result=result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 503
+    except Exception as exc:
+        app.logger.exception("Limpeza geométrica falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
+@app.post("/api/geometry/pcl-filter/<pid>")
+def filter_project_pointcloud_pcl(pid):
+    folder = project_dir(pid)
+    data = request.get_json(silent=True) or {}
+    try:
+        relative_path = data.get("path", "")
+        if not isinstance(relative_path, str) or not relative_path.lower().endswith((".ply", ".pcd", ".xyz", ".pts")):
+            raise ValueError("Informe uma nuvem PLY, PCD, XYZ ou PTS.")
+        project = (folder / relative_path).resolve()
+        if folder.resolve() not in project.parents or not project.is_file():
+            raise FileNotFoundError("Nuvem não encontrada dentro do projeto.")
+        result = geometry_toolchain.filter_with_pcl(
+            project, folder / "geometry" / "pcl",
+            mean_k=data.get("mean_k", 30),
+            std_ratio=data.get("std_ratio", 1.5),
+        )
+        result["url"] = f"/projects/{pid}/geometry/pcl/{result['artifact_file']}"
+        return jsonify(ok=True, result=result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 503
+    except Exception as exc:
+        app.logger.exception("Filtragem PCL falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
 @app.get("/api/geometry/toolchain/status")
 def geometry_toolchain_status():
     return jsonify(geometry=geometry_toolchain.status())
