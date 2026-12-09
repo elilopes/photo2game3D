@@ -162,6 +162,31 @@ def parse_answer(answer):
   if not isinstance(data.get(k,[]),list): raise ValueError("Campo inválido: "+k)
   data.setdefault(k,[])
  data["corrections"]=validate_operations(data["corrections"]); return data
+def bind_component_targets(data,components):
+ known={x["component_id"]:x for x in (components or [])}
+ corrections=[]
+ for op in data.get("corrections",[]):
+  if op.get("operation","").endswith("_component"):
+   target=known.get(op.get("component_id"))
+   if not target or target["target_node"]!=op.get("target_node") or (op.get("target_geometry") and op["target_geometry"]!=target["target_geometry"]):
+    continue
+   op["target_geometry"]=target["target_geometry"]
+  corrections.append(op)
+ data["corrections"]=corrections
+ issues=[]
+ for issue in data.get("issues",[]):
+  if not isinstance(issue,dict): continue
+  component_id=issue.get("component_id")
+  if component_id:
+   target=known.get(component_id)
+   if not target or (issue.get("target_node") and issue["target_node"]!=target["target_node"]):
+    issue={**issue,"component_id":None,"target_node":None,"component_binding":"unresolved"}
+   else:
+    issue={**issue,"target_node":target["target_node"],"target_geometry":target["target_geometry"],"component_binding":"verified"}
+  issues.append(issue)
+ data["issues"]=issues
+ return data
+
 def evaluate_visual(project_dir,category,images,reference=None,components=None):
  c=get_config(project_dir)
  if c.get("mode")=="geometry_only": return {"available":False,"status":"skipped_geometry_only","scores":None,"note":"Modo somente geométrico."}
@@ -223,7 +248,7 @@ def evaluate_visual(project_dir,category,images,reference=None,components=None):
   with urllib.request.urlopen(req,timeout=int(os.getenv("PHOTO2GAME_VLM_TIMEOUT","180"))) as res: body=json.loads(res.read().decode())
   answer=body["choices"][0]["message"]["content"]
   if isinstance(answer,list): answer="".join(x.get("text","") for x in answer if isinstance(x,dict))
-  data=parse_answer(answer)
+  data=bind_component_targets(parse_answer(answer),components)
   return {"available":True,"status":"completed","provider":model,"provider_id":provider,"scores":data["scores"],"issues":data["issues"],"corrections":data["corrections"],"cross_view_consistency":data["cross_view_consistency"],"uncertainties":data["uncertainties"],"confidence":data.get("confidence"),"raw":data}
  except Exception as exc: return {"available":False,"status":"failed","scores":None,"provider_id":provider,"error":type(exc).__name__+": "+str(exc)}
 def apply_operations(source_glb,target_glb,operations):
