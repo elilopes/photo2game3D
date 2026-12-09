@@ -43,6 +43,7 @@ import world_models
 import open3d_geometry
 import open3d_fusion
 import geometry_toolchain
+import rapier_colliders
 import mapanything_adapter
 import alicevision_adapter
 import ai_model_settings
@@ -551,7 +552,7 @@ def filter_project_pointcloud_pcl(pid):
 
 @app.get("/api/geometry/toolchain/status")
 def geometry_toolchain_status():
-    return jsonify(geometry=geometry_toolchain.status())
+    return jsonify(geometry={**geometry_toolchain.status(), "rapier_colliders": rapier_colliders.status()})
 
 
 @app.post("/api/geometry/validate/<pid>")
@@ -587,6 +588,83 @@ def validate_project_geometry(pid):
     except Exception as exc:
         app.logger.exception("Validação geométrica falhou")
         return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
+@app.post("/api/geometry/rapier/decompose/<pid>")
+def decompose_project_rapier_colliders(pid):
+    folder = project_dir(pid)
+    data = request.get_json(silent=True) or {}
+    try:
+        relative_path = data.get("path", "geometry/fusion/geometria_unificada_open3d.glb")
+        source = open3d_geometry.resolve_project_file(pid, relative_path)
+        result = rapier_colliders.generate(source, folder / "geometry" / "rapier",
+            max_hulls=data.get("max_hulls", 32), threshold=data.get("threshold", 0.05))
+        result["source_path"] = relative_path
+        result["url"] = f"/projects/{pid}/geometry/rapier/{result['artifact_file']}"
+        result["preview_url"] = f"/projects/{pid}/geometry/rapier/{result['preview_file']}"
+        meta_path = folder / "meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["rapier_collider_candidate"] = result
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(ok=True, result=result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 503
+    except Exception as exc:
+        app.logger.exception("Decomposição convexa Rapier falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
+@app.post("/api/geometry/rapier/approve/<pid>")
+def approve_project_rapier_geometry(pid):
+    folder = project_dir(pid)
+    data = request.get_json(silent=True) or {}
+    try:
+        if data.get("approved") is not True:
+            raise ValueError("A aprovação explícita é obrigatória.")
+        source_path = data.get("path", "")
+        source = open3d_geometry.resolve_project_file(pid, source_path)
+        candidate_path = folder / "geometry" / "rapier" / "colliders_rapier.json"
+        if not candidate_path.is_file():
+            raise FileNotFoundError("Gere a decomposição convexa antes de aprovar.")
+        candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
+        if candidate.get("source_file") != source.name or not candidate.get("parts"):
+            raise ValueError("O candidato de colisão não corresponde à malha selecionada.")
+        manifest = {"approved": True, "source_path": source_path,
+            "model_url": f"/projects/{pid}/{source_path}",
+            "colliders_url": f"/projects/{pid}/geometry/rapier/colliders_rapier.json",
+            "engine": candidate.get("engine"), "hull_count": candidate.get("hull_count"),
+            "approved_at": time.time(), "source_preserved": True}
+        approval_path = folder / "geometry" / "rapier" / "approved.json"
+        approval_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        candidate["approved"] = True
+        candidate_path.write_text(json.dumps(candidate, ensure_ascii=False, indent=2), encoding="utf-8")
+        meta_path = folder / "meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["approved_rapier_geometry"] = manifest
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(ok=True, manifest=manifest)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@app.get("/api/geometry/rapier/approved/<pid>")
+def get_approved_rapier_geometry(pid):
+    folder = project_dir(pid)
+    path = folder / "geometry" / "rapier" / "approved.json"
+    if not path.is_file():
+        return jsonify(approved=False)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if manifest.get("approved") is not True:
+        return jsonify(approved=False)
+    return jsonify(**manifest)
 
 
 @app.post("/api/geometry/fuse/<pid>")
