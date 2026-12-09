@@ -1,6 +1,6 @@
 """VLM evaluation engine. API secrets are environment-only."""
 from __future__ import annotations
-import base64, json, os, time, urllib.request
+import base64, json, os, re, time, urllib.request
 from pathlib import Path
 import numpy as np
 import trimesh
