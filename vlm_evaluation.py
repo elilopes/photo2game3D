@@ -61,21 +61,93 @@ def geometry_metrics(path):
  except Exception as exc: return {"valid":False,"error":str(exc),"metrics_kind":"trimesh_geometry_integrity"}
 def validate_operations(ops):
  clean=[]
+ allowed=ALLOWED|{"scale_component","translate_component","rotate_component"}
  for item in ops[:12] if isinstance(ops,list) else []:
-  if not isinstance(item,dict) or item.get("operation") not in ALLOWED: continue
-  axis=item.get("axis","all")
+  if not isinstance(item,dict) or item.get("operation") not in allowed: continue
+  operation=item["operation"]; axis=item.get("axis","all")
   if axis not in ("x","y","z","all"): continue
-  op={"operation":item["operation"],"axis":axis,"reason":str(item.get("reason",""))[:500]}
-  if op["operation"] in ("scale_axis","uniform_scale"):
+  op={"operation":operation,"axis":axis,"reason":str(item.get("reason",""))[:500]}
+  if operation in ("scale_axis","uniform_scale","scale_component"):
    factor=item.get("factor")
    if not isinstance(factor,(int,float)) or not .8<=float(factor)<=1.2: continue
    op["factor"]=float(factor)
-  else:
+  elif operation in ("translate_axis","translate_component"):
    amount=item.get("amount")
    if not isinstance(amount,(int,float)) or not -.25<=float(amount)<=.25: continue
    op["amount"]=float(amount)
+  elif operation=="rotate_component":
+   angle=item.get("angle_degrees")
+   if not isinstance(angle,(int,float)) or not -15<=float(angle)<=15: continue
+   op["angle_degrees"]=float(angle)
+  if operation.endswith("_component"):
+   node=item.get("target_node"); component=item.get("component_id")
+   if not isinstance(node,str) or not node.strip() or not isinstance(component,str) or not component.strip(): continue
+   op["target_node"]=node[:256]; op["component_id"]=component[:300]
+   geometry=item.get("target_geometry")
+   if isinstance(geometry,str): op["target_geometry"]=geometry[:256]
   clean.append(op)
  return clean
+
+def component_inventory(glb_path):
+ scene=trimesh.load(str(glb_path),force="scene",process=False)
+ if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
+ inventory=[]
+ for node in sorted(scene.graph.nodes_geometry,key=str):
+  transform,geometry_name=scene.graph.get(node)
+  mesh=scene.geometry[geometry_name]
+  if not isinstance(mesh,trimesh.Trimesh) or not len(mesh.faces): continue
+  vertices=trimesh.transform_points(np.asarray(mesh.vertices),transform)
+  bounds=np.array([vertices.min(axis=0),vertices.max(axis=0)])
+  component_id="node:"+str(node)
+  inventory.append({"component_id":component_id,"target_node":str(node),"target_geometry":str(geometry_name),
+   "bounds_min":[round(float(x),6) for x in bounds[0]],"bounds_max":[round(float(x),6) for x in bounds[1]],
+   "center":[round(float(x),6) for x in vertices.mean(axis=0)],
+   "dimensions":[round(float(x),6) for x in bounds[1]-bounds[0]],
+   "vertices":int(len(mesh.vertices)),"faces":int(len(mesh.faces)),
+   "watertight":bool(mesh.is_watertight),"addressable":"scene_node",
+   "visual_kind":type(mesh.visual).__name__,
+   "has_uv":bool(getattr(mesh.visual,"uv",None) is not None),
+   "material_name":getattr(getattr(mesh.visual,"material",None),"name",None)})
+ return inventory
+
+def apply_semantic_operations(source_glb,target_glb,operations,inventory):
+ ops=validate_operations(operations)
+ by_id={x["component_id"]:x for x in inventory}
+ if not ops: raise ValueError("Nenhuma operação semântica válida foi fornecida.")
+ scene=trimesh.load(str(source_glb),force="scene",process=False)
+ if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
+ applied=[]
+ for op in ops:
+  item=by_id.get(op.get("component_id"))
+  if not item or item["target_node"]!=op.get("target_node"):
+   raise ValueError("Componente alvo não pertence ao inventário desta versão: "+str(op.get("component_id")))
+  if op.get("target_geometry") and op["target_geometry"]!=item["target_geometry"]:
+   raise ValueError("Geometria alvo não corresponde ao nó informado.")
+  node=item["target_node"]
+  if node not in scene.graph.nodes_geometry: raise ValueError("Nó alvo não existe no GLB.")
+  transform,geometry_name=scene.graph.get(node)
+  if geometry_name!=item["target_geometry"]: raise ValueError("A geometria do nó mudou desde a avaliação.")
+  center=np.asarray(item["center"],dtype=float)
+  axes={"x":[0],"y":[1],"z":[2],"all":[0,1,2]}[op["axis"]]
+  matrix=np.eye(4)
+  if op["operation"] in ("scale_component","scale_axis","uniform_scale"):
+   factors=np.ones(3)
+   for axis in axes: factors[axis]=op["factor"]
+   matrix[:3,:3]=np.diag(factors)
+  elif op["operation"] in ("translate_component","translate_axis"):
+   for axis in axes: matrix[axis,3]=op["amount"]
+  elif op["operation"]=="rotate_component":
+   axis_vector=np.zeros(3)
+   for axis in axes: axis_vector[axis]=1
+   if np.linalg.norm(axis_vector)==0: raise ValueError("Eixo de rotação inválido.")
+   matrix[:3,:3]=trimesh.transformations.rotation_matrix(np.deg2rad(op["angle_degrees"]),axis_vector)[:3,:3]
+  matrix[:3,3]+=center-matrix[:3,:3]@center
+  scene.graph.update(frame_to=node,matrix=matrix@transform)
+  applied.append({**op,"geometry":geometry_name,"scope":"single_scene_node"})
+ Path(target_glb).parent.mkdir(parents=True,exist_ok=True)
+ scene.export(target_glb)
+ return {"operations_applied":applied,"components_modified":sorted({x["component_id"] for x in applied}),
+  "preservation":"Apenas transformações dos nós selecionados foram alteradas; vértices, faces, UVs e materiais originais foram mantidos."}
 def parse_answer(answer):
  text=str(answer).strip().strip(chr(96)).strip()
  if text.lower().startswith("json"): text=text[4:].strip()
@@ -90,11 +162,11 @@ def parse_answer(answer):
   if not isinstance(data.get(k,[]),list): raise ValueError("Campo inválido: "+k)
   data.setdefault(k,[])
  data["corrections"]=validate_operations(data["corrections"]); return data
-def evaluate_visual(project_dir,category,images,reference=None):
+def evaluate_visual(project_dir,category,images,reference=None,components=None):
  c=get_config(project_dir)
  if c.get("mode")=="geometry_only": return {"available":False,"status":"skipped_geometry_only","scores":None,"note":"Modo somente geométrico."}
  if len(images)!=6 or any(not Path(p).is_file() for p in images): return {"available":False,"status":"render_incomplete","scores":None,"note":"Seis renders reais são obrigatórios."}
- prompt=("Avalie ativo 3D para jogos. Compare seis vistas com referência se houver. Não invente faces ocultas nem alegue validar topologia. Retorne JSON com scores silhouette, proportions, detail, materials, consistency, overall (0..100), issues [{view,issue,description,severity,confidence}], corrections [{operation,axis,factor,amount,reason}], cross_view_consistency [], uncertainties [], confidence 0..1. Correções permitidas: scale_axis, translate_axis, uniform_scale; fatores 0.8..1.2, translações -0.25..0.25.")
+ prompt=("Avalie ativo 3D para jogos. Compare seis vistas com referência se houver. Não invente faces ocultas nem alegue validar topologia. Inventário de componentes endereçáveis do GLB: "+json.dumps(components or [],ensure_ascii=False)+". Retorne JSON com scores silhouette, proportions, detail, materials, consistency, overall (0..100), issues [{view,issue,description,severity,confidence,component_id,target_node,target_geometry}], corrections [{operation,axis,factor,amount,angle_degrees,component_id,target_node,target_geometry,reason}], cross_view_consistency [], uncertainties [], confidence 0..1. Para corrigir localmente use scale_component, translate_component ou rotate_component e copie EXATAMENTE component_id, target_node e target_geometry do inventário. Não invente alvos. Use scale_axis/translate_axis/uniform_scale somente se a correção global for realmente necessária. Escala 0.8..1.2, translação -0.25..0.25 e rotação -15..15 graus.")
  provider=c.get("provider_id","qwen_vl_chat")
  try:
   endpoint=c.get("endpoint") or os.getenv("PHOTO2GAME_VLM_API_URL") or os.getenv("PHOTO2GAME_VISION_API_URL",""); model=c.get("model") or os.getenv("PHOTO2GAME_VLM_MODEL") or os.getenv("PHOTO2GAME_VISION_MODEL",""); key=os.getenv("PHOTO2GAME_VLM_API_KEY") or os.getenv("PHOTO2GAME_VISION_API_KEY","")
