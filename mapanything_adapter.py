@@ -126,11 +126,14 @@ def start_job(project_id: str, project_folder: str | Path, image_paths: list[Pat
         raise
     log.close()
     PROCESSES[job_id] = process
-    _write_json(status_path, {
-        "job_id": job_id, "status": "running", "stage": "starting", "progress": 1,
-        "message": "Worker MapAnything iniciado.", "image_count": len(image_paths),
-        "pid": process.pid, "log_file": str(log_path),
-    })
+    # Do not overwrite progress written by the worker if it started immediately.
+    try:
+        current_status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        current_status = {}
+    if current_status.get("status") in {"queued", "running"}:
+        current_status.update(pid=process.pid, log_file=str(log_path))
+        _write_json(status_path, current_status)
     return {"job_id": job_id, "status": "running", "image_count": len(image_paths)}
 
 
