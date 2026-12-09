@@ -801,7 +801,7 @@ The repository now includes seven focused processing modules, connected to the F
 All endpoints require an existing project ID and accept multipart form data:
 
 - POST /api/processing/<project_id>/uv — field glb; optional method=auto|planar|box|preserve.
-- POST /api/processing/<project_id>/texture-bake — fields glb, image, world_to_camera (JSON 4x4), intrinsics (JSON 3x3), optional resolution (64–8192). Produces a GLB with a baked base-color texture on generated/preserved UVs.
+- POST /api/processing/<project_id>/texture-bake — fields glb plus image and camera matrices for one view, or repeated images fields plus cameras (JSON list with one world_to_camera 4x4 and intrinsics 3x3 per image); optional resolution (64–8192). Composites covered texels from multiple calibrated views into one base-color UV atlas.
 - POST /api/processing/<project_id>/texture-project — vertex-color projection alternative; this is not a UV atlas bake.
 - POST /api/processing/<project_id>/mask — field mask; optional operation=paint|combine|dilate|erode|feather, plus mask2, mode, points, radius and value as required.
 - POST /api/processing/<project_id>/repair — field glb; optional fill_holes=true|false.
@@ -809,7 +809,7 @@ All endpoints require an existing project ID and accept multipart form data:
 - POST /api/processing/<project_id>/validate-glb — field glb; optional strict=true|false; returns HTTP 422 when validation fails.
 - Semantic face-mask APIs remain under /api/hybrid/segmentation/...
 
-Outputs are stored under projects/<project_id>/processing/ and returned as project URLs. Source uploads are not overwritten. UV baking requires calibrated camera matrices; inaccurate calibration or mismatched image/mesh coordinates will produce incorrect projection. Multiple photographs can be baked sequentially, but view selection, exposure compensation, seam blending and automatic multi-camera calibration remain future improvements.
+Outputs are stored under projects/<project_id>/processing/ and returned as project URLs. Source uploads are not overwritten. UV baking requires calibrated camera matrices; inaccurate calibration or mismatched image/mesh coordinates will produce incorrect projection. Multiple photographs can be composited in one bake using a calibrated camera record per image. Current blending is a per-texel average; exposure compensation, advanced seam blending and automatic multi-camera calibration remain future improvements.
 
 ### Current technical boundaries
 
@@ -839,7 +839,7 @@ O repositório agora contém sete módulos especializados, conectados à API Fla
 Todos os endpoints exigem um ID de projeto existente e recebem dados multipart:
 
 - POST /api/processing/<project_id>/uv — campo glb; opcional method=auto|planar|box|preserve.
-- POST /api/processing/<project_id>/texture-bake — campos glb, image, world_to_camera (JSON 4x4), intrinsics (JSON 3x3), opcional resolution (64–8192). Gera GLB com textura base-color incorporada e UVs gerados/preservados.
+- POST /api/processing/<project_id>/texture-bake — campos glb e image com matrizes de câmera para uma vista, ou múltiplos campos images e cameras (lista JSON com world_to_camera 4x4 e intrinsics 3x3 por imagem); resolution opcional (64–8192). Combina texels visíveis de várias vistas calibradas em um atlas UV base-color.
 - POST /api/processing/<project_id>/texture-project — alternativa de projeção por cores de vértices; não é bake de atlas UV.
 - POST /api/processing/<project_id>/mask — campo mask; opcional operation=paint|combine|dilate|erode|feather, além de mask2, mode, points, radius e value, conforme a operação.
 - POST /api/processing/<project_id>/repair — campo glb; opcional fill_holes=true|false.
@@ -847,7 +847,7 @@ Todos os endpoints exigem um ID de projeto existente e recebem dados multipart:
 - POST /api/processing/<project_id>/validate-glb — campo glb; opcional strict=true|false; retorna HTTP 422 quando a validação falha.
 - As APIs de segmentação semântica por faces continuam em /api/hybrid/segmentation/...
 
-Os resultados ficam em projects/<project_id>/processing/ e são retornados como URLs do projeto. Os arquivos de origem não são sobrescritos. O bake UV exige matrizes de câmera calibradas; calibração incorreta ou coordenadas incompatíveis entre imagem e malha produzem projeção incorreta. É possível executar vários bakes sequencialmente, mas seleção automática de câmeras, compensação de exposição, mistura de costuras e calibração multivista automática ainda são melhorias futuras.
+Os resultados ficam em projects/<project_id>/processing/ e são retornados como URLs do projeto. Os arquivos de origem não são sobrescritos. O bake UV exige matrizes de câmera calibradas; calibração incorreta ou coordenadas incompatíveis entre imagem e malha produzem projeção incorreta. É possível combinar várias fotografias em um único bake, fornecendo um registro de câmera calibrada por imagem. A mistura atual usa média por texel; compensação de exposição, mistura avançada de costuras e calibração multivista automática ainda são melhorias futuras.
 
 ### Limites técnicos atuais
 
