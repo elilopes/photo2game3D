@@ -295,6 +295,7 @@ def refine_semantic_region(source_glb: str | Path, target_glb: str | Path,
         for idx in axes:
             factors[idx] = float(amount)
         matrix[:3, :3] = np.diag(factors)
+        matrix[:3, 3] = center - matrix[:3, :3] @ center
     elif kind == "translate":
         for idx in axes:
             matrix[idx, 3] = float(amount)
@@ -304,6 +305,7 @@ def refine_semantic_region(source_glb: str | Path, target_glb: str | Path,
             vector[idx] = 1
         matrix[:3, :3] = trimesh.transformations.rotation_matrix(
             np.deg2rad(float(angle)), vector)[:3, :3]
+        matrix[:3, 3] = center - matrix[:3, :3] @ center
     desired = trimesh.transform_points(world_vertices[touched], matrix)
     delta_world = (desired - world_vertices[touched]) * weights[touched, None]
     inverse_linear = np.linalg.inv(np.asarray(transform)[:3, :3])
