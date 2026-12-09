@@ -171,23 +171,34 @@ def processing_texture_project(pid):
 
 @app.post("/api/processing/<pid>/texture-bake")
 def processing_texture_bake(pid):
-    project=project_dir(pid); glb=request.files.get("glb"); image=request.files.get("image")
-    if glb is None or image is None: abort(400,"Envie os arquivos glb e image.")
+    project=project_dir(pid); glb=request.files.get("glb")
+    uploads=request.files.getlist("images") or ([request.files.get("image")] if request.files.get("image") else [])
+    if glb is None or not uploads: abort(400,"Envie o GLB e uma ou mais imagens.")
     try:
         scene=trimesh.load(glb.stream,file_type="glb",force="scene",process=False)
         if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
-        w2c=np.asarray(json.loads(request.form.get("world_to_camera","null")),dtype=float)
-        intrinsics=np.asarray(json.loads(request.form.get("intrinsics","null")),dtype=float)
+        cameras_raw=request.form.get("cameras")
+        if cameras_raw:
+            cameras=json.loads(cameras_raw)
+            if not isinstance(cameras,list) or len(cameras)!=len(uploads):
+                abort(400,"cameras deve ser uma lista com um registro por imagem.")
+        else:
+            cameras=[{"world_to_camera":json.loads(request.form.get("world_to_camera","null")),
+                      "intrinsics":json.loads(request.form.get("intrinsics","null"))}]
+            if len(uploads)!=1: abort(400,"Para múltiplas imagens, envie cameras como lista JSON.")
+        source_images=[Image.open(item.stream).convert("RGB") for item in uploads]
+        views=[{"image":source_images[i],
+                "world_to_camera":np.asarray(camera.get("world_to_camera"),dtype=float),
+                "intrinsics":np.asarray(camera.get("intrinsics"),dtype=float)}
+               for i,camera in enumerate(cameras)]
         resolution=int(request.form.get("resolution",2048))
         reports={}
-        source_image=Image.open(image.stream).convert("RGB")
         for node in sorted(scene.graph.nodes_geometry,key=str):
-            transform,geom=scene.graph.get(node)
-            mesh=scene.geometry[geom]
+            transform,geom=scene.graph.get(node); mesh=scene.geometry[geom]
             if not isinstance(mesh,trimesh.Trimesh): continue
             mapped=uv_mapping.generate_uv(mesh,"preserve" if uv_mapping.validate_uv(mesh)["valid"] else "auto")
-            baked=texture_projection.bake_view_to_uv(mapped,source_image,w2c,intrinsics,
-                    resolution=resolution,world_transform=transform)
+            baked=texture_projection.bake_views_to_uv(mapped,views,resolution=resolution,
+                    world_transform=transform)
             old=getattr(mesh.visual,"material",None)
             metallic=float(getattr(old,"metallicFactor",0.0) or 0.0)
             roughness=float(getattr(old,"roughnessFactor",1.0) if getattr(old,"roughnessFactor",None) is not None else 1.0)
@@ -199,12 +210,12 @@ def processing_texture_bake(pid):
             scene.geometry[baked_name]=mapped
             scene.graph.update(frame_to=node,geometry=baked_name)
             reports[str(node)]={"coverage":baked["coverage"],"covered_texels":baked["covered_texels"],
-                                "resolution":baked["resolution"]}
+                                "resolution":baked["resolution"],"views":baked["views"]}
         out=project/"processing"; out.mkdir(exist_ok=True)
         target=out/f"texture_bake_{uuid.uuid4().hex[:8]}.glb"
         target.write_bytes(scene.export(file_type="glb"))
         return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",report=reports,
-                       note="Baked calibrated view into UV atlas; uncovered texels remain transparent/black.")
+                       note="Multi-view calibrated UV atlas bake; uncovered texels remain black.")
     except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc: abort(400,str(exc))
 
 
