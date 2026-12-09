@@ -416,3 +416,65 @@ Content-Type: application/json
 O campo `path` deve apontar para um arquivo de malha dentro da pasta do próprio projeto. `target_triangles` aceita valores entre 100 e 500000. A resposta informa a quantidade de faces, dimensões, caminho do artefato e uso pretendido. O endpoint rejeita caminhos fora do projeto e formatos não suportados.
 
 **Limite desta etapa:** simplificação e limpeza não reconstroem superfícies ausentes nem recuperam a geometria oculta na fotografia. Fusão TSDF/ICP exige imagens de múltiplas vistas, poses e calibração consistentes; por isso não é executada sobre uma foto única nem é simulada com dados inventados.
+
+
+## Reconstrução métrica multivista com MapAnything
+
+O MapAnything é integrado como um motor opcional e isolado. O servidor Flask não importa PyTorch nem MapAnything diretamente: ele verifica um executável Python dedicado, recebe de 2 a 30 fotografias do mesmo ambiente, cria uma tarefa assíncrona e inicia `mapanything_worker.py` nesse ambiente.
+
+### Ambiente Python separado
+
+O projeto oficial recomenda Python 3.12 e permite instalar PyTorch de acordo com a versão de CUDA/CPU do equipamento. Crie um ambiente separado, instale primeiro a combinação correta de PyTorch e depois o pacote oficial:
+
+```bash
+python3.12 -m venv .venv-mapanything
+# Linux/macOS:
+source .venv-mapanything/bin/activate
+# Windows PowerShell:
+# .venv-mapanything\\Scripts\\Activate.ps1
+
+python -m pip install --upgrade pip
+# Instale torch/torchvision conforme a matriz oficial PyTorch para sua CPU/CUDA.
+python -m pip install torch torchvision
+python -m pip install "git+https://github.com/facebookresearch/map-anything.git"
+```
+
+Configure o servidor Photo2Game3D para apontar para o Python desse ambiente:
+
+```bash
+# Linux/macOS
+export PHOTO2GAME_MAPANYTHING_PYTHON="/caminho/photo2game3D/.venv-mapanything/bin/python"
+
+# Windows PowerShell
+$env:PHOTO2GAME_MAPANYTHING_PYTHON = "C:\\caminho\\photo2game3D\\.venv-mapanything\\Scripts\\python.exe"
+
+# Opcional: substituir o checkpoint padrão
+export PHOTO2GAME_MAPANYTHING_MODEL="facebook/map-anything-apache"
+```
+
+Reinicie o servidor Flask após configurar a variável. O token `HF_TOKEN` pode ser fornecido no ambiente do servidor se a política de acesso do Hugging Face exigir autenticação; não coloque tokens no código ou no navegador. O checkpoint padrão é `facebook/map-anything-apache`, variante Apache 2.0. O repositório de código também é Apache 2.0, mas a licença do checkpoint deve ser verificada separadamente.
+
+### Utilização no aplicativo
+
+1. Gere ou abra um projeto Photo2Game3D.
+2. Abra **Gerenciar IA** e confira o indicador **MapAnything**.
+3. Selecione de 2 a 30 fotografias do mesmo ambiente, preferencialmente com sobreposição visual e deslocamento entre posições.
+4. Inicie **Reconstruir ambiente com MapAnything**.
+5. A interface acompanha o progresso da tarefa sem bloquear a requisição inicial e apresenta links para o GLB e o relatório JSON ao concluir.
+
+A API de diagnóstico é `GET /api/mapanything/status`. O início é `POST /api/mapanything/reconstruct/<project_id>` com múltiplos arquivos no campo `images`; a resposta HTTP 202 contém `job_id`. Consulte `GET /api/mapanything/jobs/<project_id>/<job_id>` para acompanhar a tarefa.
+
+Os arquivos ficam isolados em `projects/<id>/mapanything/<job_id>/`; os uploads são normalizados para JPEG antes da inferência. O resultado é `output/mapanything_scene.glb`, acompanhado de `output/mapanything_metadata.json`. O relatório registra quantidade de vistas, vértices, triângulos, confiança, poses de câmera, intrínsecos e fatores de escala quando retornados pelo modelo.
+
+### Geometria, coordenadas e limites
+
+O worker usa `MapAnything.from_pretrained`, `load_images` e `model.infer` com resolução de entrada 518, inferência memory-efficient e minibatch 1. A saída densa `pts3d` é convertida em superfícies coloridas por vértice, com filtragem pela máscara e confiança. As coordenadas OpenCV são convertidas para o referencial Y-up do Three.js.
+
+**Limites desta primeira integração:**
+- As superfícies das diferentes vistas são mantidas como componentes separados no GLB. Ainda não há fusão TSDF/ICP nem remoção de sobreposições entre vistas.
+- Uma área ocluída e não observada não é recuperada apenas por executar MapAnything.
+- O GLB é um candidato de reconstrução independente; ele não substitui automaticamente `cenario.glb`, não altera o estado do viewer e não cria colliders Rapier.
+- A inferência em CPU pode ser muito lenta. A disponibilidade de CUDA é detectada e exibida, mas a memória/VRAM necessária depende da quantidade e resolução das imagens.
+- O pipeline principal, o Open3D e os demais motores continuam utilizáveis mesmo quando MapAnything não está instalado.
+
+Fonte técnica e instruções oficiais: https://github.com/facebookresearch/map-anything
