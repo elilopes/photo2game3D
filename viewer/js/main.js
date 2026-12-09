@@ -1188,6 +1188,22 @@ function updateMaskStatus() {
   let count=0; for(const faces of maskSelection.values()) count+=faces.size;
   if(maskStatus) maskStatus.textContent=(maskEditorEnabled?"Editor 3D ativo":"Editor 3D inativo")+" · "+count+" faces selecionadas. Clique para selecionar; Shift adiciona; Alt remove.";
 }
+function showSemanticRegions(regions) {
+  for(const [mesh,overlay] of maskOverlays){scene.remove(overlay);overlay.geometry.dispose();}
+  maskOverlays.clear();maskSelection.clear();
+  const byNode=new Map();
+  for(const region of regions||[]){
+    if(!byNode.has(region.node))byNode.set(region.node,new Set());
+    for(const face of region.face_indices||[])byNode.get(region.node).add(Number(face));
+  }
+  scene.traverse(mesh=>{
+    if(!mesh.isMesh||mesh.userData.maskOverlay||!byNode.has(mesh.name))return;
+    const faces=byNode.get(mesh.name);
+    const valid=new Set([...faces].filter(f=>Number.isInteger(f)&&f>=0&&f<(mesh.geometry.index?mesh.geometry.index.count:mesh.geometry.attributes.position.count)/3));
+    if(valid.size){maskSelection.set(mesh,valid);rebuildMaskOverlay(mesh);}
+  });
+  updateMaskStatus();
+}
 function maskHit(event) {
   const rect=renderer.domElement.getBoundingClientRect();
   maskPointer.set(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);
@@ -1284,7 +1300,8 @@ $("mask-save-manual")?.addEventListener("click",async()=>{
     })).result;
     const select=$("semantic-region-select");select.replaceChildren();
     for(const region of result.regions){const option=document.createElement("option");option.value=region.region_id;option.textContent=region.label+" · "+region.face_count+" faces (manual)";select.append(option);}
-    target.textContent="Seleção manual salva: "+result.selected_face_ids.length+" faces associadas ao GLB híbrido.";
+    showSemanticRegions(result.regions||[]);
+    target.textContent="Seleção manual salva e destacada: "+result.selected_face_ids.length+" faces associadas ao GLB híbrido.";
   }catch(e){target.textContent="Não foi possível associar as faces ao GLB híbrido: "+e.message;}
 });
 
@@ -1343,7 +1360,8 @@ $("mask-text-select")?.addEventListener("click",async()=>{
     const result=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/text-prompt",{method:"POST",body:fd})).result;
     const select=$("semantic-region-select");select.replaceChildren();
     for(const region of result.regions||[]){const option=document.createElement("option");option.value=region.region_id;option.textContent=region.label+" · "+region.face_count+" faces";select.append(option);}
-    target.textContent="Seleção textual concluída: "+(result.regions||[]).length+" região(ões). Agora use o pincel para corrigir a seleção no viewer.";
+    showSemanticRegions(result.regions||[]);
+    target.textContent="Seleção textual concluída: "+(result.regions||[]).length+" região(ões). A região foi destacada no viewer; use o pincel para corrigir.";
   }catch(e){target.textContent="Seleção textual indisponível: "+e.message;}
   finally{button.disabled=false;}
 });
@@ -1373,7 +1391,7 @@ $("semantic-project-masks")?.addEventListener("click",async()=>{
   for(const region of r.regions){const option=document.createElement("option");option.value=region.region_id;option.textContent=region.region_id+" · "+region.label+" · "+region.face_count+" faces · "+region.node;select.append(option);}
   if(!r.regions.length){const option=document.createElement("option");option.value="";option.textContent="Nenhuma região conectada encontrada";select.append(option);}
   target.textContent="Faces selecionadas: "+r.selected_face_ids.length+" · regiões conectadas: "+r.regions.length+" · câmeras: "+Object.keys(r.camera_evidence).length+" · "+r.note;
-  window.semanticSurfaceRegions=r;
+  window.semanticSurfaceRegions=r;showSemanticRegions(r.regions||[]);
  }catch(e){target.textContent="Projeção falhou: "+e.message;}
  finally{button.disabled=false;}
 });
