@@ -103,7 +103,6 @@ Configure PHOTO2GAME_VISION_API_URL, PHOTO2GAME_VISION_API_KEY e PHOTO2GAME_VISI
 
 Os artefatos ficam em projects/<id>/hybrid/<version>/. A aprovação visual não aprova colliders Rapier nem substitui a aprovação física.
 
-#
 ## Segmentação semântica face-level em superfícies contínuas
 
 O módulo `semantic_surface_segmentation.py` permite localizar portas, janelas, painéis e outras regiões mesmo quando estão fundidos topologicamente à mesma malha da parede.
