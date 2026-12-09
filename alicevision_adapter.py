@@ -46,7 +46,7 @@ def status() -> dict:
             available = False
             detail = str(exc)
     return {
-        "engine": "AliceVision / Meshroom",
+        "engine": "Meshroom / AliceVision",
         "available": available,
         "required": False,
         "enabled": True,
@@ -144,7 +144,13 @@ def get_job(project_folder: str | Path, job_id: str) -> dict:
                         message=f"Meshroom encerrou sem finalizar o worker (código {code}).")
             _write_json(status_path, data)
     if data.get("status") == "completed":
-        prefix = f"/projects/{job_dir.relative_to(folder).as_posix()}/output/"
+        prefix = f"/projects/{folder.name}/{job_dir.relative_to(folder).as_posix()}/output/"
         data["artifact_url"] = prefix + data["artifact_file"]
         data["metadata_url"] = prefix + data["metadata_file"]
+        project_file = job_dir / "output" / "photogrammetry.mg"
+        log_file = job_dir / "meshroom.log"
+        if project_file.is_file():
+            data["meshroom_project_url"] = prefix + project_file.name
+        if log_file.is_file():
+            data["meshroom_log_url"] = f"/projects/{folder.name}/{job_dir.relative_to(folder).as_posix()}/meshroom.log"
     return data
