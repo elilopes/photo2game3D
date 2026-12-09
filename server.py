@@ -41,6 +41,7 @@ import reconstruction_pipeline
 import model_comparator
 import world_models
 import open3d_geometry
+import open3d_fusion
 import mapanything_adapter
 import alicevision_adapter
 import ai_model_settings
@@ -472,6 +473,50 @@ def process_project_geometry(pid):
         return jsonify(error=str(exc)), 503
     except Exception as exc:
         app.logger.exception("Processamento Open3D falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
+
+
+@app.post("/api/geometry/fuse/<pid>")
+def fuse_project_candidates(pid):
+    """Align and fuse completed MapAnything and Meshroom candidates into a new GLB."""
+    folder = project_dir(pid)
+    data = request.get_json(silent=True) or {}
+    try:
+        map_job_id = open3d_fusion.validate_job_id(data.get("mapanything_job_id"))
+        alice_job_id = open3d_fusion.validate_job_id(data.get("alicevision_job_id"))
+        map_root = (folder / "mapanything" / map_job_id / "output").resolve()
+        alice_root = (folder / "alicevision" / alice_job_id / "output").resolve()
+        if folder.resolve() not in map_root.parents or folder.resolve() not in alice_root.parents:
+            raise ValueError("Tarefa fora da pasta do projeto.")
+        map_mesh = map_root / "mapanything_scene.glb"
+        alice_mesh = alice_root / "alicevision_scene.glb"
+        if not map_mesh.is_file():
+            raise FileNotFoundError("GLB concluído do MapAnything não encontrado.")
+        if not alice_mesh.is_file():
+            raise FileNotFoundError("GLB concluído do Meshroom/AliceVision não encontrado.")
+        voxel_size = data.get("voxel_size", 0.025)
+        target_triangles = data.get("target_triangles", 180000)
+        result = open3d_fusion.fuse_candidates(
+            map_mesh, alice_mesh, folder / "geometry" / "fusion",
+            voxel_size=voxel_size, target_triangles=target_triangles,
+        )
+        result["url"] = f"/projects/{pid}/geometry/fusion/{result['artifact_file']}"
+        meta_path = folder / "meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["geometry_fusion"] = result
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(ok=True, result=result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 422
+    except Exception as exc:
+        app.logger.exception("Fusão geométrica Open3D falhou")
         return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
 
 
