@@ -44,6 +44,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 700);
 const gltfLoader = new GLTFLoader();
 let mapAnythingPreview = null;
+let completedMapAnythingJobId = null;
+let completedAliceVisionJobId = null;
 
 // ---------- física, palco, personagem, entrada -----------------------------------------------
 const world = await createPhysics();
@@ -76,6 +78,8 @@ function apply(next, live = false) {
 // Troca de projeto: monta tudo, zera o histórico e posiciona o personagem.
 function setProject(next, id) {
   clearMapAnythingPreview();
+  completedMapAnythingJobId = null;
+  completedAliceVisionJobId = null;
   pid = id;
   S = next;
   stage.sync(S, false);
@@ -696,6 +700,7 @@ $('mapanything-generate')?.addEventListener('click', async () => {
         (Number.isFinite(job.progress) ? ' · ' + job.progress + '%' : '');
       if (job.status === 'completed') {
         completed = true;
+        completedMapAnythingJobId = started.job_id;
         const glb = document.createElement('a');
         glb.href = job.artifact_url; glb.target = '_blank'; glb.rel = 'noopener';
         glb.textContent = 'Abrir reconstrução GLB';
@@ -760,6 +765,7 @@ $('alicevision-generate')?.addEventListener('click', async () => {
         (Number.isFinite(job.progress) ? ' · ' + job.progress + '%' : '');
       if (job.status === 'completed') {
         completed = true;
+        completedAliceVisionJobId = started.job_id;
         const glb = document.createElement('a');
         glb.href = job.artifact_url; glb.target = '_blank'; glb.rel = 'noopener';
         glb.textContent = 'Abrir reconstrução GLB';
@@ -815,6 +821,66 @@ $('alicevision-generate')?.addEventListener('click', async () => {
   } finally {
     button.disabled = false;
     refreshIntegratedAiStatus();
+  }
+});
+
+
+$('geometry-fusion-run')?.addEventListener('click', async () => {
+  const target = $('geometry-fusion-result');
+  const button = $('geometry-fusion-run');
+  if (!pid || pid === 'novo') { target.textContent = 'Gere primeiro um projeto Photo2Game3D.'; return; }
+  if (!completedMapAnythingJobId || !completedAliceVisionJobId) {
+    target.textContent = 'Conclua uma reconstrução MapAnything e outra Meshroom/AliceVision neste mesmo projeto antes da fusão.';
+    return;
+  }
+  const voxel = Number($('geometry-fusion-voxel')?.value || 0.025);
+  if (!Number.isFinite(voxel) || voxel < 0.002 || voxel > 0.25) {
+    target.textContent = 'Voxel inválido. Use um valor entre 0.002 e 0.25.';
+    return;
+  }
+  button.disabled = true;
+  target.textContent = 'Alinhando malhas (FPFH/RANSAC + ICP) e consolidando superfícies com Open3D...';
+  try {
+    const response = await api('/api/geometry/fuse/' + pid, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mapanything_job_id: completedMapAnythingJobId,
+        alicevision_job_id: completedAliceVisionJobId,
+        voxel_size: voxel,
+        target_triangles: 180000,
+      }),
+    });
+    const result = response.result;
+    const glb = document.createElement('a');
+    glb.href = result.url; glb.target = '_blank'; glb.rel = 'noopener';
+    glb.textContent = 'Abrir GLB unificado';
+    const metadata = document.createElement('a');
+    metadata.href = '/projects/' + pid + '/meta.json';
+    metadata.target = '_blank'; metadata.rel = 'noopener';
+    metadata.textContent = 'Consultar metadados do projeto';
+    const preview = document.createElement('button');
+    preview.type = 'button'; preview.textContent = 'Visualizar candidato no palco (sem colisão)';
+    preview.addEventListener('click', async () => {
+      preview.disabled = true;
+      try { await showMapAnythingPreview(result.url, 'Open3D unified candidate (no colliders)'); }
+      catch (error) { target.appendChild(document.createTextNode(' · Falha na prévia: ' + error.message)); }
+      finally { preview.disabled = false; }
+    });
+    target.replaceChildren(document.createTextNode('Fusão concluída · '), glb,
+      document.createTextNode(' · '), metadata, document.createTextNode(' · '), preview);
+    const alignment = result.alignment || {}, fusion = result.fusion || {};
+    const detail = document.createElement('p');
+    detail.textContent = 'ICP fitness: ' + Number(alignment.icp_fitness || 0).toFixed(3) +
+      ' · RMSE: ' + Number(alignment.icp_inlier_rmse || 0).toFixed(4) +
+      ' · ' + Number(fusion.vertices || 0).toLocaleString() + ' vértices · ' +
+      Number(fusion.triangles || 0).toLocaleString() + ' triângulos. ' +
+      'A escala foi estimada; valide o resultado antes de substituir a cena.';
+    target.appendChild(detail);
+  } catch (error) {
+    target.textContent = 'Fusão Open3D não concluída: ' + error.message;
+  } finally {
+    button.disabled = false;
   }
 });
 
