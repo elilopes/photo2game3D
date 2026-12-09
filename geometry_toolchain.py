@@ -337,15 +337,21 @@ def filter_with_pcl(cloud_path: str | Path, output_dir: str | Path,
         raise ValueError("PCL requer uma nuvem PLY, PCD, XYZ ou PTS.")
     import pcl
 
-    cloud = pcl.load(str(source))
-    sor = cloud.make_statistical_outlier_filter()
-    sor.set_mean_k(mean_k)
-    sor.set_std_dev_mul_thresh(float(std_ratio))
-    filtered = sor.filter()
+    try:
+        cloud = pcl.load(str(source))
+        sor = cloud.make_statistical_outlier_filter()
+        sor.set_mean_k(mean_k)
+        sor.set_std_dev_mul_thresh(float(std_ratio))
+        filtered = sor.filter()
+    except Exception as exc:
+        raise RuntimeError(f"Bindings PCL incompatíveis ou falha no filtro: {type(exc).__name__}: {exc}") from exc
     out = Path(output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     target = out / "nuvem_filtrada_pcl.ply"
-    pcl.save(filtered, str(target))
+    try:
+        pcl.save(filtered, str(target))
+    except Exception as exc:
+        raise RuntimeError(f"PCL não conseguiu exportar a nuvem: {exc}") from exc
     if not target.is_file() or target.stat().st_size == 0:
         raise RuntimeError("PCL não salvou a nuvem filtrada.")
     return {
