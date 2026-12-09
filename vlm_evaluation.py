@@ -12,7 +12,11 @@ def config_path(d): return Path(d)/"hybrid"/"vlm_config.json"
 def get_config(d):
  p=config_path(d)
  if p.is_file():
-  try: return json.loads(p.read_text(encoding="utf-8"))
+  try:
+   raw=json.loads(p.read_text(encoding="utf-8"))
+   selected=raw.get("provider_id","qwen_vl_chat")
+   selected_config=(raw.get("providers") or {}).get(selected,{})
+   return {**raw,**selected_config,"provider_id":selected}
   except Exception: pass
  return {"provider_id":os.getenv("PHOTO2GAME_VLM_PROVIDER","qwen_vl_chat"),"mode":"vlm","endpoint":os.getenv("PHOTO2GAME_VLM_API_URL",os.getenv("PHOTO2GAME_VISION_API_URL","")),"model":os.getenv("PHOTO2GAME_VLM_MODEL",os.getenv("PHOTO2GAME_VISION_MODEL","")),"local_model_path":os.getenv("PHOTO2GAME_VLM_LOCAL_MODEL_PATH","")}
 def save_config(d,data):
@@ -22,9 +26,15 @@ def save_config(d,data):
  if mode not in ("vlm","geometry_only"): raise ValueError("Modo inválido.")
  endpoint=str(data.get("endpoint","")).strip()
  if endpoint and not endpoint.startswith(("http://","https://")): raise ValueError("Endpoint inválido.")
- config={"provider_id":provider,"mode":mode,"endpoint":endpoint,"model":str(data.get("model","")).strip() or PROVIDERS[provider]["default_model"],"local_model_path":str(data.get("local_model_path","")).strip(),"updated_at":time.time()}
- p=config_path(d); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding="utf-8")
- return config
+ p=config_path(d)
+ try: existing=json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+ except Exception: existing={}
+ provider_configs=dict(existing.get("providers") or {})
+ selected_config={"endpoint":endpoint,"model":str(data.get("model","")).strip() or PROVIDERS[provider]["default_model"],"local_model_path":str(data.get("local_model_path","")).strip()}
+ provider_configs[provider]=selected_config
+ stored={"provider_id":provider,"mode":mode,"providers":provider_configs,"updated_at":time.time()}
+ p.parent.mkdir(parents=True,exist_ok=True); p.write_text(json.dumps(stored,ensure_ascii=False,indent=2),encoding="utf-8")
+ return {**stored,**selected_config}
 def registry(d=None):
  c=get_config(d) if d else {}
  return {"providers":[{"id":k,**v,"selected":k==c.get("provider_id")} for k,v in PROVIDERS.items()],"selected":c.get("provider_id","qwen_vl_chat"),"mode":c.get("mode","vlm"),"config":{k:c.get(k,"") for k in ("endpoint","model","local_model_path")},"secret_policy":"Chaves somente em PHOTO2GAME_VLM_API_KEY ou PHOTO2GAME_VISION_API_KEY; nunca salvas no projeto."}
