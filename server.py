@@ -543,6 +543,8 @@ def mapanything_job_status(pid, job_id):
                         "job_id": job_id, "engine": "MapAnything",
                         "artifact_url": result.get("artifact_url"),
                         "metadata_url": result.get("metadata_url"),
+                        "meshroom_project_url": result.get("meshroom_project_url"),
+                        "meshroom_log_url": result.get("meshroom_log_url"),
                         "report": result.get("report"),
                     })
                     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -553,6 +555,7 @@ def mapanything_job_status(pid, job_id):
         return jsonify(error=str(exc)), 400
 
 
+@app.get("/api/meshroom/status")
 @app.get("/api/alicevision/status")
 def alicevision_status():
     result = alicevision_adapter.status()
@@ -560,6 +563,7 @@ def alicevision_status():
     return jsonify(result)
 
 
+@app.post("/api/meshroom/reconstruct/<pid>")
 @app.post("/api/alicevision/reconstruct/<pid>")
 def alicevision_reconstruct(pid):
     """Queue an AliceVision/Meshroom photogrammetry reconstruction from 2-100 photos."""
@@ -606,6 +610,7 @@ def alicevision_reconstruct(pid):
         shutil.rmtree(incoming, ignore_errors=True)
 
 
+@app.get("/api/meshroom/jobs/<pid>/<job_id>")
 @app.get("/api/alicevision/jobs/<pid>/<job_id>")
 def alicevision_job_status(pid, job_id):
     folder = project_dir(pid)
@@ -618,7 +623,7 @@ def alicevision_job_status(pid, job_id):
                 jobs = meta.setdefault("alicevision_reconstructions", [])
                 if not any(item.get("job_id") == job_id for item in jobs):
                     jobs.append({
-                        "job_id": job_id, "engine": "AliceVision / Meshroom",
+                        "job_id": job_id, "engine": "Meshroom / AliceVision",
                         "artifact_url": result.get("artifact_url"),
                         "metadata_url": result.get("metadata_url"),
                         "report": result.get("report"),
