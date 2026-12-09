@@ -1165,7 +1165,7 @@ const maskPointer = new THREE.Vector2();
 const maskStatus = $("mask-editor-status");
 const maskUndoStack = [];
 const maskRedoStack = [];
-const MASK_HISTORY_LIMIT = 40;
+const MASK_HISTORY_LIMIT = 20;
 const textureLayers = new Map();
 let editorGestureBefore = null;
 let editorGestureChanged = false;
@@ -1234,8 +1234,8 @@ function createTextureLayer(mesh,width=1024,height=1024){
   const material=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
   const source=material?.map?.image;
   const canvas=document.createElement("canvas");
-  canvas.width=Math.max(1,source?.naturalWidth||source?.videoWidth||source?.width||width);
-  canvas.height=Math.max(1,source?.naturalHeight||source?.videoHeight||source?.height||height);
+  canvas.width=Math.min(2048,Math.max(1,source?.naturalWidth||source?.videoWidth||source?.width||width));
+  canvas.height=Math.min(2048,Math.max(1,source?.naturalHeight||source?.videoHeight||source?.height||height));
   const ctx=canvas.getContext("2d",{willReadFrequently:true});
   if(source){try{ctx.drawImage(source,0,0,canvas.width,canvas.height);}catch{ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);}}
   else {ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);}
@@ -1270,9 +1270,16 @@ function faceAdjacency(mesh,maxDihedral=180){
     faces.push(new THREE.Vector3().subVectors(b,a).cross(new THREE.Vector3().subVectors(c,a)).normalize());
   }
   const edges=new Map(),neighbors=Array.from({length:count},()=>new Set());
+  const bounds=new THREE.Box3().setFromBufferAttribute(geometry.attributes.position);
+  const epsilon=Math.max(bounds.getSize(new THREE.Vector3()).length()*1e-6,1e-7);
+  const vertexKey=id=>{
+    const p=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,id);
+    return [Math.round(p.x/epsilon),Math.round(p.y/epsilon),Math.round(p.z/epsilon)].join(",");
+  };
   for(let f=0;f<count;f++){
     const ids=index?[index.getX(f*3),index.getX(f*3+1),index.getX(f*3+2)]:[f*3,f*3+1,f*3+2];
-    for(let e=0;e<3;e++){const key=[ids[e],ids[(e+1)%3]].sort((a,b)=>a-b).join(":");if(!edges.has(key))edges.set(key,[]);edges.get(key).push(f);}
+    const keys=ids.map(vertexKey);
+    for(let e=0;e<3;e++){const key=[keys[e],keys[(e+1)%3]].sort().join("|");if(!edges.has(key))edges.set(key,[]);edges.get(key).push(f);}
   }
   const cosine=Math.cos(THREE.MathUtils.degToRad(maxDihedral));
   for(const linked of edges.values())for(let i=0;i<linked.length;i++)for(let j=i+1;j<linked.length;j++){
