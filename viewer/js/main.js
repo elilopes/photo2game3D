@@ -1122,7 +1122,7 @@ $("hybrid-review")?.addEventListener("click", async()=>{
  const r=(await api("/api/hybrid/review/"+pid+"/"+version,{method:"POST",body:fd})).result;
  window.hybridLastReview=r;
  const scores=r.visual_critic.scores;
- target.textContent="Modo: "+r.mode+" · Geometria: "+(r.geometry.valid?"válida":"inválida")+" ("+(r.geometry.score??"n/d")+") · Vistas: "+(r.rendering.available?"6 geradas":"indisponíveis")+" · VLM: "+r.visual_critic.status+(scores?" · geral "+scores.overall+"/100":"")+" · Elegível: "+r.approval_ready;
+ target.textContent="Modo: "+r.mode+" · Geometria: "+(r.geometry.valid?"válida":"inválida")+" ("+(r.geometry.score??"n/d")+") · Vistas: "+(r.rendering.available?"6 geradas":"indisponíveis")+" · VLM: "+r.visual_critic.status+(scores?" · geral "+scores.overall+"/100":"")+" · Elegível: "+r.approval_ready+(r.comparison?" · Δ geom. "+(r.comparison.geometry_score_delta??"n/d")+" · Δ visual "+(r.comparison.visual_score_delta??"n/d"):"");
  if(r.visual_critic.corrections?.length){$("hybrid-operations").value=JSON.stringify(r.visual_critic.corrections,null,2);}
  if(r.visual_critic.issues?.length){target.append(document.createTextNode(" · Problemas: "+r.visual_critic.issues.map(x=>x.description||x.issue).join("; ")));}
  for(const name of r.rendering.views||[]){const a=document.createElement("a");a.href="/projects/"+pid+"/hybrid/"+version+"/views/"+name;a.target="_blank";a.rel="noopener";a.textContent=name;target.append(" · ",a);}
@@ -1138,7 +1138,7 @@ $("hybrid-refine")?.addEventListener("click",async()=>{
  $("hybrid-version").value=r.version;window.hybridLastReview=null;target.textContent="Nova versão "+r.version+" criada com "+r.refinement.operations_applied.length+" operação(ões). A anterior foi preservada; renderize e avalie novamente.";
  }catch(e){target.textContent="Refinamento falhou: "+e.message;}
 });
-$("hybrid-approve")?.addEventListener("click",async()=>{const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim();if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}try{const r=await api("/api/hybrid/approve/"+pid+"/"+version,{method:"POST"});target.textContent=r.note+" · GLB publicado: "+r.approved_visual_url;const colliderPath=$("rapier-collider-path");if(colliderPath)colliderPath.value="hybrid/approved_visual.glb";}catch(e){target.textContent="Aprovação recusada: "+e.message;}});
+$("hybrid-approve")?.addEventListener("click",async()=>{const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim();if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}try{const r=await api("/api/hybrid/approve/"+pid+"/"+version,{method:"POST"});const gltf=await gltfLoader.loadAsync(r.approved_visual_url);stage.setExternal(gltf.scene);target.textContent=r.note+" · GLB publicado e carregado no viewer: "+r.approved_visual_url;const colliderPath=$("rapier-collider-path");if(colliderPath)colliderPath.value="hybrid/approved_visual.glb";setStatus("Malha híbrida visual aprovada ativa; colliders Rapier ainda exigem decomposição e aprovação independentes.");}catch(e){target.textContent="Aprovação recusada: "+e.message;}});
 refreshHybridStatus();
 $('multiview-generate')?.addEventListener('click', async () => {
   const files=[...($('multiview-photos')?.files || [])], target=$('multiview-result');
