@@ -14,7 +14,7 @@ class SemanticSurfaceSegmentationTests(unittest.TestCase):
         vertices = []
         for y in range(6):
             for x in range(6):
-                vertices.append([float(x), float(y), 0.0])
+                vertices.append([float(x), float(y), 0.08 * float(x)])
         faces = []
         for y in range(5):
             for x in range(5):
