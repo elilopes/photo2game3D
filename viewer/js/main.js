@@ -1163,6 +1163,116 @@ let maskActive = false;
 const maskRaycaster = new THREE.Raycaster();
 const maskPointer = new THREE.Vector2();
 const maskStatus = $("mask-editor-status");
+const maskUndoStack = [];
+const maskRedoStack = [];
+const MASK_HISTORY_LIMIT = 40;
+const textureLayers = new Map();
+let editorGestureBefore = null;
+let editorGestureChanged = false;
+function captureEditorState() {
+  const masks = new Map([...maskSelection].map(([mesh,faces])=>[mesh,new Set(faces)]));
+  const textures = new Map();
+  for (const [mesh,layer] of textureLayers) {
+    const ctx=layer.canvas.getContext("2d");
+    textures.set(mesh,{image:ctx.getImageData(0,0,layer.canvas.width,layer.canvas.height),
+      width:layer.canvas.width,height:layer.canvas.height});
+  }
+  return {masks,textures};
+}
+function restoreEditorState(state) {
+  for (const [mesh,overlay] of maskOverlays) { scene.remove(overlay); overlay.geometry.dispose(); }
+  maskOverlays.clear(); maskSelection.clear();
+  for (const [mesh,faces] of state.masks) maskSelection.set(mesh,new Set(faces));
+  for (const [mesh,snapshot] of state.textures) {
+    let layer=textureLayers.get(mesh);
+    if(!layer) layer=createTextureLayer(mesh,snapshot.width,snapshot.height);
+    layer.canvas.width=snapshot.width; layer.canvas.height=snapshot.height;
+    layer.canvas.getContext("2d").putImageData(snapshot.image,0,0);
+    layer.texture.needsUpdate=true;
+  }
+  for(const mesh of maskSelection.keys()) rebuildMaskOverlay(mesh);
+  updateMaskStatus(); updateMaskHistoryButtons();
+}
+function updateMaskHistoryButtons(){
+  const undo=$("mask-undo"),redo=$("mask-redo");
+  if(undo)undo.disabled=!maskUndoStack.length;
+  if(redo)redo.disabled=!maskRedoStack.length;
+}
+function beginEditorGesture(){editorGestureBefore=captureEditorState();editorGestureChanged=false;}
+function finishEditorGesture(){
+  if(editorGestureBefore&&editorGestureChanged){
+    maskUndoStack.push(editorGestureBefore);
+    if(maskUndoStack.length>MASK_HISTORY_LIMIT)maskUndoStack.shift();
+    maskRedoStack.length=0;
+  }
+  editorGestureBefore=null;editorGestureChanged=false;updateMaskHistoryButtons();
+}
+function recordEditorChange(){editorGestureChanged=true;}
+function withEditorHistory(action){
+  const before=captureEditorState();action();
+  maskUndoStack.push(before);if(maskUndoStack.length>MASK_HISTORY_LIMIT)maskUndoStack.shift();
+  maskRedoStack.length=0;updateMaskHistoryButtons();
+}
+function undoMaskEdit(){
+  if(!maskUndoStack.length)return;
+  maskRedoStack.push(captureEditorState());
+  restoreEditorState(maskUndoStack.pop());
+}
+function redoMaskEdit(){
+  if(!maskRedoStack.length)return;
+  maskUndoStack.push(captureEditorState());
+  restoreEditorState(maskRedoStack.pop());
+}
+function createTextureLayer(mesh,width=1024,height=1024){
+  const material=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
+  const source=material?.map?.image;
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,source?.naturalWidth||source?.videoWidth||source?.width||width);
+  canvas.height=Math.max(1,source?.naturalHeight||source?.videoHeight||source?.height||height);
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});
+  if(source){try{ctx.drawImage(source,0,0,canvas.width,canvas.height);}catch{ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);}}
+  else {ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);}
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+  texture.flipY=material?.map?.flipY??true;
+  const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+  for(const mat of materials){if(!mat)continue;mat.map=texture;mat.needsUpdate=true;}
+  const layer={canvas,texture};textureLayers.set(mesh,layer);return layer;
+}
+function paintTextureHit(hit){
+  const mesh=hit.object;
+  if(!hit.uv||!mesh.geometry?.attributes?.uv)return false;
+  const layer=textureLayers.get(mesh)||createTextureLayer(mesh);
+  const ctx=layer.canvas.getContext("2d");
+  const radius=Math.max(1,Number($("mask-brush-size")?.value||24)*2);
+  const x=hit.uv.x*layer.canvas.width,y=(1-hit.uv.y)*layer.canvas.height;
+  ctx.save();ctx.globalAlpha=Math.min(1,Math.max(.02,Number($("mask-texture-opacity")?.value||.8)));
+  ctx.fillStyle=$("mask-texture-color")?.value||"#ff4d4d";
+  ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.restore();
+  layer.texture.needsUpdate=true;return true;
+}
+function faceAdjacency(mesh,maxDihedral=180){
+  const geometry=mesh.geometry,index=geometry.index;
+  const count=index?index.count/3:geometry.attributes.position.count/3;
+  const faces=[];
+  for(let f=0;f<count;f++){
+    const ids=index?[index.getX(f*3),index.getX(f*3+1),index.getX(f*3+2)]:[f*3,f*3+1,f*3+2];
+    const a=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,ids[0]);
+    const b=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,ids[1]);
+    const c=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,ids[2]);
+    faces.push(new THREE.Vector3().subVectors(b,a).cross(new THREE.Vector3().subVectors(c,a)).normalize());
+  }
+  const edges=new Map(),neighbors=Array.from({length:count},()=>new Set());
+  for(let f=0;f<count;f++){
+    const ids=index?[index.getX(f*3),index.getX(f*3+1),index.getX(f*3+2)]:[f*3,f*3+1,f*3+2];
+    for(let e=0;e<3;e++){const key=[ids[e],ids[(e+1)%3]].sort((a,b)=>a-b).join(":");if(!edges.has(key))edges.set(key,[]);edges.get(key).push(f);}
+  }
+  const cosine=Math.cos(THREE.MathUtils.degToRad(maxDihedral));
+  for(const linked of edges.values())for(let i=0;i<linked.length;i++)for(let j=i+1;j<linked.length;j++){
+    const a=linked[i],b=linked[j];if(faces[a].dot(faces[b])>=cosine){neighbors[a].add(b);neighbors[b].add(a);}
+  }
+  return neighbors;
+}
+
 function rebuildMaskOverlay(mesh) {
   const selected = maskSelection.get(mesh);
   const old = maskOverlays.get(mesh);
@@ -1202,7 +1312,7 @@ function showSemanticRegions(regions) {
     const valid=new Set([...faces].filter(f=>Number.isInteger(f)&&f>=0&&f<(mesh.geometry.index?mesh.geometry.index.count:mesh.geometry.attributes.position.count)/3));
     if(valid.size){maskSelection.set(mesh,valid);rebuildMaskOverlay(mesh);}
   });
-  updateMaskStatus();
+  updateMaskStatus();updateMaskHistoryButtons();
 }
 function maskHit(event) {
   const rect=renderer.domElement.getBoundingClientRect();
@@ -1214,26 +1324,7 @@ function maskHit(event) {
 }
 renderer.domElement.addEventListener("pointerup",()=>{orbit.enabled=mode==="edit";});
 renderer.domElement.addEventListener("pointercancel",()=>{if(maskEditorEnabled)orbit.enabled=true;});
-renderer.domElement.addEventListener("pointermove",event=>{
-  if(!maskEditorEnabled||!maskActive||!(event.buttons&1))return;
-  const mode=$("mask-edit-mode")?.value||"select";if(mode==="select")return;
-  const radius=Number($("mask-brush-size")?.value||24),step=Math.max(5,Math.round(radius/3)),hits=new Map();
-  for(let y=-radius;y<=radius;y+=step)for(let x=-radius;x<=radius;x+=step){
-    if(x*x+y*y>radius*radius)continue;
-    const hit=maskHit({clientX:event.clientX+x,clientY:event.clientY+y});
-    if(hit&&hit.faceIndex!=null){if(!hits.has(hit.object))hits.set(hit.object,new Set());hits.get(hit.object).add(hit.faceIndex);}
-  }
-  for(const [mesh,hitFaces] of hits){
-    if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
-    const faces=maskSelection.get(mesh),remove=mode==="erase"||event.altKey;
-    for(const face of hitFaces){if(remove)faces.delete(face);else faces.add(face);}
-    rebuildMaskOverlay(mesh);
-  }
-  updateMaskStatus();
-});
-renderer.domElement.addEventListener("pointerdown",event=>{
-  if(!maskEditorEnabled||!maskActive||event.button!==0)return;
-  orbit.enabled=false;
+function applyMaskPointer(event){
   const mode=$("mask-edit-mode")?.value||"select";
   const radius=mode==="select"?0:Number($("mask-brush-size")?.value||24);
   const step=radius?Math.max(5,Math.round(radius/3)):1;
@@ -1241,16 +1332,29 @@ renderer.domElement.addEventListener("pointerdown",event=>{
   for(let y=-radius;y<=radius;y+=step)for(let x=-radius;x<=radius;x+=step){
     if(radius&&x*x+y*y>radius*radius)continue;
     const hit=maskHit({clientX:event.clientX+x,clientY:event.clientY+y});
-    if(hit&&hit.faceIndex!=null){if(!hits.has(hit.object))hits.set(hit.object,new Set());hits.get(hit.object).add(hit.faceIndex);}
+    if(!hit)continue;
+    if(mode==="texture"){if(paintTextureHit(hit))recordEditorChange();continue;}
+    if(hit.faceIndex!=null){if(!hits.has(hit.object))hits.set(hit.object,new Set());hits.get(hit.object).add(hit.faceIndex);}
   }
   for(const [mesh,hitFaces] of hits){
     if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
     const faces=maskSelection.get(mesh),remove=mode==="erase"||event.altKey;
     for(const face of hitFaces){if(remove)faces.delete(face);else faces.add(face);}
-    rebuildMaskOverlay(mesh);
+    rebuildMaskOverlay(mesh);recordEditorChange();
   }
   updateMaskStatus();
+}
+renderer.domElement.addEventListener("pointermove",event=>{
+  if(!maskEditorEnabled||!maskActive||!(event.buttons&1))return;
+  if(($("mask-edit-mode")?.value||"select")==="select")return;
+  applyMaskPointer(event);
 });
+renderer.domElement.addEventListener("pointerdown",event=>{
+  if(!maskEditorEnabled||!maskActive||event.button!==0)return;
+  orbit.enabled=false;beginEditorGesture();applyMaskPointer(event);
+});
+renderer.domElement.addEventListener("pointerup",()=>{finishEditorGesture();orbit.enabled=mode==="edit";});
+renderer.domElement.addEventListener("pointercancel",()=>{finishEditorGesture();if(maskEditorEnabled)orbit.enabled=true;});
 $("mask-editor-toggle")?.addEventListener("click",async()=>{
   maskEditorEnabled=!maskEditorEnabled;maskActive=maskEditorEnabled;
   if(maskEditorEnabled)setMode("edit");
@@ -1263,30 +1367,57 @@ $("mask-editor-toggle")?.addEventListener("click",async()=>{
   renderer.domElement.style.cursor=maskEditorEnabled?"crosshair":"";
   updateMaskStatus();
 });
-$("mask-editor-clear")?.addEventListener("click",()=>{
+$("mask-editor-clear")?.addEventListener("click",()=>withEditorHistory(()=>{
   for(const [mesh,overlay] of maskOverlays){scene.remove(overlay);overlay.geometry.dispose();}
   maskOverlays.clear();maskSelection.clear();updateMaskStatus();
-});
+}));
 function editMaskContours(expand) {
-  // One-ring face adjacency based on shared vertex edges. This preserves the original mesh.
-  for(const [mesh,faces] of maskSelection){
-    const index=mesh.geometry.index;
-    if(!index)continue;
-    const edgeFaces=new Map();
-    for(let f=0;f<index.count/3;f++){
-      const v=[index.getX(f*3),index.getX(f*3+1),index.getX(f*3+2)];
-      for(let e=0;e<3;e++){const key=[v[e],v[(e+1)%3]].sort((a,b)=>a-b).join(":");if(!edgeFaces.has(key))edgeFaces.set(key,[]);edgeFaces.get(key).push(f);}
+  withEditorHistory(()=>{
+    for(const [mesh,faces] of maskSelection){
+      const neighbors=faceAdjacency(mesh,Number($("mask-dihedral")?.value||75));
+      if(expand){const next=new Set(faces);for(const f of faces)for(const n of neighbors[f]||[])next.add(n);faces.clear();for(const f of next)faces.add(f);}
+      else{const next=new Set([...faces].filter(f=>[...(neighbors[f]||[])].every(n=>faces.has(n))));faces.clear();for(const f of next)faces.add(f);}
+      rebuildMaskOverlay(mesh);
     }
-    const neighbors=new Map();
-    for(const linked of edgeFaces.values())for(const a of linked)for(const b of linked)if(a!==b){if(!neighbors.has(a))neighbors.set(a,new Set());neighbors.get(a).add(b);}
-    if(expand){const next=new Set(faces);for(const f of faces)for(const n of neighbors.get(f)||[])next.add(n);faces.clear();for(const f of next)faces.add(f);}
-    else{const next=new Set([...faces].filter(f=>[...(neighbors.get(f)||[])].every(n=>faces.has(n))));faces.clear();for(const f of next)faces.add(f);}
-    rebuildMaskOverlay(mesh);
-  }
-  updateMaskStatus();
+    updateMaskStatus();
+  });
+}
+function smoothMaskEdges(){
+  const iterations=Math.max(1,Math.min(8,Number($("mask-smooth-iterations")?.value||2)));
+  const threshold=Math.max(1,Math.min(180,Number($("mask-dihedral")?.value||75)));
+  withEditorHistory(()=>{
+    for(const [mesh,faces] of maskSelection){
+      const neighbors=faceAdjacency(mesh,threshold);
+      for(let pass=0;pass<iterations;pass++){
+        const next=new Set(faces),count=neighbors.length;
+        for(let f=0;f<count;f++){
+          const adjacent=[...neighbors[f]||[]];if(!adjacent.length)continue;
+          const selected=adjacent.reduce((n,id)=>n+(faces.has(id)?1:0),0);
+          if(selected>adjacent.length/2)next.add(f);
+          else if(selected<adjacent.length/2)next.delete(f);
+        }
+        faces.clear();for(const f of next)faces.add(f);
+      }
+      rebuildMaskOverlay(mesh);
+    }
+    updateMaskStatus();
+  });
 }
 $("mask-contour-expand")?.addEventListener("click",()=>editMaskContours(true));
 $("mask-contour-contract")?.addEventListener("click",()=>editMaskContours(false));
+$("mask-smooth-edges")?.addEventListener("click",smoothMaskEdges);
+$("mask-undo")?.addEventListener("click",undoMaskEdit);
+$("mask-redo")?.addEventListener("click",redoMaskEdit);
+window.addEventListener("keydown",event=>{
+  if(!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=="z")return;
+  if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;
+  event.preventDefault();if(event.shiftKey)redoMaskEdit();else undoMaskEdit();
+});
+window.addEventListener("keydown",event=>{
+  if(!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=="y")return;
+  if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;
+  event.preventDefault();redoMaskEdit();
+});
 $("mask-save-manual")?.addEventListener("click",async()=>{
   const target=$("mask-editor-status"),version=$("hybrid-version")?.value.trim();
   if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe a versão híbrida.";return;}

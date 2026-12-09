@@ -262,10 +262,16 @@
   <p>Gera mapas de IDs de triângulos e profundidade nas seis câmeras. Produza uma máscara binária por vista com SAM/SAM2, Grounded-SAM ou anotação manual: branco identifica a região; preto é o restante. Cada máscara deve manter exatamente o enquadramento e os pixels do mapa de IDs.</p>
   <button id="semantic-build-views" style="width:100%">Gerar mapas de faces das seis câmeras</button>
  <div class="mask-editor-toolbar">
-  <label>Modo do editor <select id="mask-edit-mode"><option value="select">Selecionar faces</option><option value="paint">Pintar região</option><option value="erase">Apagar região</option></select></label>
+  <label>Modo do editor <select id="mask-edit-mode"><option value="select">Selecionar faces</option><option value="paint">Pintar região</option><option value="erase">Apagar região</option><option value="texture">Pintar textura UV</option></select></label>
   <label>Raio do pincel (pixels) <input id="mask-brush-size" type="range" min="4" max="80" value="24"></label>
   <div class="ai-model-actions"><button id="mask-editor-toggle" type="button">Ativar seleção 3D</button><button id="mask-editor-clear" type="button">Limpar seleção</button></div>
-  <div class="ai-model-actions"><button id="mask-contour-expand" type="button">Expandir contorno</button><button id="mask-contour-contract" type="button">Contrair contorno</button></div><button id="mask-save-manual" type="button" style="width:100%">Salvar seleção manual como região semântica</button>
+  <div class="ai-model-actions"><button id="mask-undo" type="button" disabled>↶ Desfazer</button><button id="mask-redo" type="button" disabled>↷ Refazer</button></div>
+  <div class="ai-model-actions"><button id="mask-contour-expand" type="button">Expandir contorno</button><button id="mask-contour-contract" type="button">Contrair contorno</button></div>
+  <label>Suavização de bordas (iterações) <input id="mask-smooth-iterations" type="number" min="1" max="8" value="2"></label>
+  <label>Ângulo máximo entre faces vizinhas <input id="mask-dihedral" type="number" min="1" max="180" value="75">°</label>
+  <button id="mask-smooth-edges" type="button" style="width:100%">Suavizar bordas da máscara</button>
+  <label>Cor da pintura de textura <input id="mask-texture-color" type="color" value="#ff4d4d"></label>
+  <label>Opacidade da pintura <input id="mask-texture-opacity" type="range" min="0.05" max="1" step="0.05" value="0.8"></label><button id="mask-save-manual" type="button" style="width:100%">Salvar seleção manual como região semântica</button>
   <p id="mask-editor-status" class="muted">Ative o editor e clique nas faces da geometria. Shift+clique adiciona; Alt+clique remove.</p>
  </div>
  <label>Comando de texto (ex.: “selecione a porta”, “janelas”, “telhado”) <input id="mask-text-prompt" maxlength="160" placeholder="Descreva a parte do elemento 3D"></label>

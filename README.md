@@ -88,6 +88,17 @@ Colour masks, in HSV space: green covers hue 65–170° with saturation above 0.
 ---
 
 
+### Manual mask and texture editing (undo/redo)
+
+The viewer editor provides a non-destructive history for manual changes:
+- **Undo/redo** buttons and Ctrl+Z, Ctrl+Y, or Ctrl+Shift+Z shortcuts (when focus is outside text-entry controls). The history retains up to 40 operations.
+- **UV texture painting**: choose “Paint UV texture”, a color, and opacity. Brush strokes are projected through the hit triangle's UV coordinates onto an editable CanvasTexture layer. Meshes without UV coordinates cannot be painted. Existing maps are copied into the editable layer; source geometry is not modified.
+- **Edge smoothing**: iterative majority filtering over adjacent faces, constrained by a configurable maximum dihedral angle so smoothing does not freely cross hard creases.
+- **Geometric contour refinement**: expand/contract operations traverse edge-sharing neighbors and respect the face-normal angle threshold.
+- Each brush gesture is one history action. Clear, expand, contract, and smooth are also reversible. Mask and texture states are restored together.
+
+Painting modifies the loaded viewer material's UV texture layer. It is not automatically written back to a server-side hybrid version or Rapier collider asset. Verify the exported GLB to confirm texture persistence and appearance.
+ 
 ### Multi-view semantic surface segmentation and localized mesh editing
 
 Photo2Game3D now includes face-level semantic surface segmentation for details that are part of a continuous mesh, such as a door or window modeled in the same geometry as a wall. The workflow projects image masks onto triangle IDs rendered from six deterministic perspective cameras, groups the selected faces into connected regions, and applies a localized deformation without splitting the surface into a separate mesh piece.
@@ -165,6 +176,17 @@ Configure PHOTO2GAME_VISION_API_URL, PHOTO2GAME_VISION_API_KEY e PHOTO2GAME_VISI
 
 Os artefatos ficam em projects/<id>/hybrid/<version>/. A aprovação visual não aprova colliders Rapier nem substitui a aprovação física.
 
+### Edição manual de máscaras e texturas (undo/redo)
+
+O editor integrado ao viewer oferece histórico não destrutivo para alterações manuais:
+- **Desfazer/refazer** pelos botões e atalhos Ctrl+Z, Ctrl+Y ou Ctrl+Shift+Z (fora de campos de texto). O histórico é limitado às 40 últimas operações.
+- **Pintura de textura UV**: escolha o modo “Pintar textura UV”, cor e opacidade; o pincel escreve na textura do material usando as coordenadas UV do hit-test. Se a malha não possuir mapa UV, a pintura é desabilitada para aquela face. Texturas existentes são copiadas para uma camada CanvasTexture editável; materiais e geometria de origem não são sobrescritos no arquivo fonte.
+- **Suavização de bordas**: filtro iterativo por maioria entre faces adjacentes, com limite de ângulo diedro para não atravessar arestas duras. O número de iterações e o ângulo máximo são configuráveis.
+- **Refinamento geométrico de contornos**: expansão/contração percorre vizinhos que compartilham arestas e respeita o limite de ângulo entre normais, evitando propagar a seleção indiscriminadamente entre superfícies com quinas acentuadas.
+- Cada gesto de pincel é uma única ação no histórico; limpar, expandir, contrair e suavizar também são ações reversíveis. Texturas e máscaras são restauradas em conjunto.
+
+A pintura atua no mapa UV da malha carregada no viewer. Para persistir a textura editada no ativo exportado, o material deve ser exportado pelo fluxo GLB; a camada editada não altera automaticamente versões híbridas armazenadas no servidor nem seus mapas de colisão Rapier. Inspecione o GLB exportado para confirmar o resultado visual.
+ 
 ## Segmentação semântica face-level em superfícies contínuas
 
 O módulo `semantic_surface_segmentation.py` permite localizar portas, janelas, painéis e outras regiões mesmo quando estão fundidos topologicamente à mesma malha da parede.
