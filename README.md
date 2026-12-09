@@ -478,3 +478,45 @@ O worker usa `MapAnything.from_pretrained`, `load_images` e `model.infer` com re
 - O pipeline principal, o Open3D e os demais motores continuam utilizáveis mesmo quando MapAnything não está instalado.
 
 Fonte técnica e instruções oficiais: https://github.com/facebookresearch/map-anything
+
+## Fotogrametria multivista com AliceVision / Meshroom
+
+O Photo2Game3D integra AliceVision por meio do executável de lote do Meshroom (meshroom_batch). O aplicativo não importa módulos nativos AliceVision no servidor Flask: executa o Meshroom em subprocesso, em ambiente separado, e acompanha uma tarefa assíncrona.
+
+### Instalação e configuração
+
+1. Baixe e instale uma distribuição oficial do Meshroom que inclua meshroom_batch e os binários AliceVision.
+2. Verifique o executável no terminal com meshroom_batch --help.
+3. Configure o caminho absoluto antes de iniciar o servidor:
+
+```powershell
+$env:PHOTO2GAME_MESHROOM_BATCH = "C:\Program Files\Meshroom\meshroom_batch.exe"
+python server.py
+```
+
+Se meshroom_batch estiver no PATH, a variável é opcional. O status é exposto em GET /api/alicevision/status. O executável precisa ter acesso aos binários e bibliotecas da própria distribuição Meshroom; copiar apenas meshroom_batch isoladamente não é suficiente.
+
+### Utilização
+
+1. Gere ou abra um projeto e acesse Gerenciar IA.
+2. Verifique o indicador AliceVision / Meshroom.
+3. Selecione de 2 a 100 fotografias do mesmo ambiente, com sobreposição consistente e variação de posição.
+4. Inicie a reconstrução. A API responde com HTTP 202 e a interface consulta o progresso até a conclusão.
+5. Abra o GLB candidato, o relatório ou carregue a prévia isolada no palco.
+
+Endpoints:
+- GET /api/alicevision/status
+- POST /api/alicevision/reconstruct/<project_id> com arquivos multipart no campo images
+- GET /api/alicevision/jobs/<project_id>/<job_id>
+
+Arquivos ficam em projects/<id>/alicevision/<job_id>/, incluindo fotografias normalizadas, cache, projeto Meshroom, log e saída. O worker procura primeiro texturedMesh.obj e depois outras malhas OBJ/PLY; converte para alicevision_scene.glb com Trimesh e grava alicevision_metadata.json.
+
+### Limitações e validação
+
+- A barra de progresso é estimada pelo tempo decorrido: Meshroom batch não fornece nesta integração uma API estável de progresso por nó. O log é a fonte de diagnóstico.
+- O sucesso depende de textura, foco, exposição, sobreposição, baseline, calibração e recursos de hardware. Fotografias sem correspondências suficientes podem não produzir nuvem densa ou malha.
+- A escala SfM pode ser arbitrária sem referência métrica; não assuma que as dimensões do GLB estejam em metros.
+- O GLB é um candidato isolado, não substitui cenario.glb, não cria colliders Rapier e não entra automaticamente na exportação principal do viewer.
+- Meshroom/AliceVision tem dependências e requisitos de hardware próprios. Confira a documentação e a licença da versão distribuída, incluindo componentes e codecs de terceiros.
+
+Documentação oficial: https://github.com/alicevision/meshroom · https://github.com/alicevision/AliceVision
