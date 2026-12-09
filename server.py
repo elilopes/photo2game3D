@@ -48,6 +48,12 @@ import hybrid_asset_pipeline
 import mapanything_adapter
 import alicevision_adapter
 import ai_model_settings
+import uv_mapping
+import texture_projection
+import mask_editor
+import mesh_repair
+import mesh_optimization
+import glb_validator
 
 # No Windows o registro às vezes devolve text/plain para .js e o navegador recusa os módulos.
 mimetypes.add_type("text/javascript", ".js")
@@ -96,6 +102,150 @@ def converter_command(src: pathlib.Path, out: pathlib.Path):
     if importlib.util.find_spec("bpy"):  # módulo bpy instalado via pip
         return [sys.executable, script, "--", str(src), str(out)]
     return None
+
+
+
+@app.post("/api/processing/<pid>/uv")
+def processing_uv(pid):
+    project = project_dir(pid)
+    upload = request.files.get("glb")
+    if upload is None: abort(400, "Envie o GLB no campo 'glb'.")
+    method = request.form.get("method", "auto")
+    try:
+        scene = trimesh.load(upload.stream, file_type="glb", force="scene", process=False)
+        if not isinstance(scene, trimesh.Scene): scene = trimesh.Scene(scene)
+        for name, mesh in list(scene.geometry.items()):
+            if isinstance(mesh, trimesh.Trimesh):
+                scene.geometry[name] = uv_mapping.generate_uv(mesh, method=method)
+        out = project / "processing"; out.mkdir(exist_ok=True)
+        target = out / f"uv_{uuid.uuid4().hex[:8]}.glb"
+        target.write_bytes(scene.export(file_type="glb"))
+        return jsonify(ok=True, url=f"/projects/{pid}/processing/{target.name}",
+                       report={str(k): uv_mapping.validate_uv(v) for k,v in scene.geometry.items()
+                               if isinstance(v,trimesh.Trimesh)})
+    except (ValueError, TypeError) as exc: abort(400, str(exc))
+
+
+@app.post("/api/processing/<pid>/texture-project")
+def processing_texture_project(pid):
+    project = project_dir(pid)
+    glb, image = request.files.get("glb"), request.files.get("image")
+    if glb is None or image is None: abort(400, "Envie os arquivos glb e image.")
+    try:
+        scene = trimesh.load(glb.stream, file_type="glb", force="scene", process=False)
+        if not isinstance(scene, trimesh.Scene): scene = trimesh.Scene(scene)
+        camera = json.loads(request.form.get("world_to_camera", "null"))
+        intrinsics = json.loads(request.form.get("intrinsics", "null"))
+        if not isinstance(camera, list) or not isinstance(intrinsics, list):
+            abort(400, "Informe world_to_camera e intrinsics como matrizes JSON.")
+        img = Image.open(image.stream).convert("RGB")
+        projected, reports = [], {}
+        for node in sorted(scene.graph.nodes_geometry, key=str):
+            transform, geom = scene.graph.get(node)
+            mesh = scene.geometry[geom]
+            if not isinstance(mesh, trimesh.Trimesh): continue
+            # Camera matrices are defined in world space; mesh vertices are transformed to world.
+            world_mesh = mesh.copy()
+            world_mesh.vertices = trimesh.transform_points(mesh.vertices, transform)
+            result = texture_projection.project_texture(world_mesh, img, camera, intrinsics)
+            projected.append(result); reports[str(node)] = result["coverage"]
+        # Composite by geometry using world-space vertex projections, then map colors back to each node.
+        for node in sorted(scene.graph.nodes_geometry, key=str):
+            transform, geom = scene.graph.get(node); mesh = scene.geometry[geom]
+            if not isinstance(mesh, trimesh.Trimesh): continue
+            world_mesh = mesh.copy(); world_mesh.vertices = trimesh.transform_points(mesh.vertices, transform)
+            result = texture_projection.project_texture(world_mesh, img, camera, intrinsics)
+            colored = texture_projection.composite_vertex_colors(world_mesh, [result])
+            colored.vertices = trimesh.transform_points(colored.vertices, np.linalg.inv(transform))
+            scene.geometry[geom] = colored
+        out = project / "processing"; out.mkdir(exist_ok=True)
+        target = out / f"texture_{uuid.uuid4().hex[:8]}.glb"
+        target.write_bytes(scene.export(file_type="glb"))
+        return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",coverage=reports,
+                       note="Projeção calibrada aplicada como vertex colors; não é ainda um bake de atlas UV.")
+    except (ValueError, TypeError, json.JSONDecodeError) as exc: abort(400, str(exc))
+
+
+@app.post("/api/processing/<pid>/mask")
+def processing_mask(pid):
+    project = project_dir(pid)
+    first = request.files.get("mask")
+    if first is None: abort(400, "Envie uma máscara PNG.")
+    try:
+        mask = mask_editor.load_mask(first.stream)
+        operation = request.form.get("operation", "paint")
+        if operation == "combine":
+            second = request.files.get("mask2")
+            if second is None: abort(400, "A operação combine exige mask2.")
+            mask = mask_editor.combine(mask, mask_editor.load_mask(second.stream),
+                                       request.form.get("mode", "add"))
+        elif operation in ("dilate", "erode"):
+            mask = mask_editor.morphology(mask, operation, int(request.form.get("radius", 2)))
+        elif operation == "feather":
+            mask = mask_editor.feather(mask, int(request.form.get("radius", 2)))
+        elif operation == "paint":
+            points = json.loads(request.form.get("points", "[]"))
+            mask = mask_editor.paint(mask, points, int(request.form.get("radius", 12)),
+                                     int(request.form.get("value", 255)))
+        else: abort(400, "Operação de máscara desconhecida.")
+        out = project / "processing"; out.mkdir(exist_ok=True)
+        target = out / f"mask_{uuid.uuid4().hex[:8]}.png"
+        mask_editor.save_mask(mask, target)
+        return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",
+                       width=mask.width,height=mask.height)
+    except (ValueError, TypeError, json.JSONDecodeError) as exc: abort(400, str(exc))
+
+
+@app.post("/api/processing/<pid>/repair")
+def processing_repair(pid):
+    project = project_dir(pid); upload=request.files.get("glb")
+    if upload is None: abort(400,"Envie o GLB no campo 'glb'.")
+    try:
+        scene=trimesh.load(upload.stream,file_type="glb",force="scene",process=False)
+        if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
+        report={}
+        for name,mesh in list(scene.geometry.items()):
+            if isinstance(mesh,trimesh.Trimesh):
+                repaired,details=mesh_repair.repair_mesh(mesh,
+                    fill_holes=request.form.get("fill_holes","false").lower()=="true")
+                scene.geometry[name]=repaired; report[str(name)]=details
+        out=project/"processing"; out.mkdir(exist_ok=True)
+        target=out/f"repaired_{uuid.uuid4().hex[:8]}.glb"; target.write_bytes(scene.export(file_type="glb"))
+        return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",report=report)
+    except (ValueError,TypeError) as exc: abort(400,str(exc))
+
+
+@app.post("/api/processing/<pid>/optimize")
+def processing_optimize(pid):
+    project=project_dir(pid); upload=request.files.get("glb")
+    if upload is None: abort(400,"Envie o GLB no campo 'glb'.")
+    try:
+        target_faces=int(request.form.get("target_faces","50000"))
+        scene=trimesh.load(upload.stream,file_type="glb",force="scene",process=False)
+        if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
+        report={}
+        for name,mesh in list(scene.geometry.items()):
+            if isinstance(mesh,trimesh.Trimesh) and len(mesh.faces)>target_faces:
+                optimized,details=mesh_optimization.simplify_mesh(mesh,target_faces)
+                scene.geometry[name]=optimized; report[str(name)]=details
+        out=project/"processing"; out.mkdir(exist_ok=True)
+        target=out/f"optimized_{uuid.uuid4().hex[:8]}.glb"; target.write_bytes(scene.export(file_type="glb"))
+        return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",report=report)
+    except (ValueError,TypeError,RuntimeError) as exc: abort(400,str(exc))
+
+
+@app.post("/api/processing/<pid>/validate-glb")
+def processing_validate_glb(pid):
+    project_dir(pid)
+    upload=request.files.get("glb")
+    if upload is None: abort(400,"Envie o GLB no campo 'glb'.")
+    target=project_dir(pid)/f".validate_{uuid.uuid4().hex[:8]}.glb"
+    try:
+        upload.save(target)
+        report=glb_validator.validate_glb(target,strict=request.form.get("strict","false").lower()=="true")
+        return jsonify(ok=report["valid"],report=report), (200 if report["valid"] else 422)
+    finally:
+        target.unlink(missing_ok=True)
 
 
 @app.get("/")
