@@ -52,10 +52,9 @@ def main() -> int:
         if image_count < 2:
             raise ValueError("São necessárias pelo menos duas fotografias.")
         graph = output_dir / "photogrammetry.mg"
-        cache = output_dir.parent / "cache"
         command = [
             args.meshroom_batch, "--input", str(input_dir), "--output", str(output_dir),
-            "--cache", str(cache), "--save", str(graph), "--forceCompute",
+            "--save", str(graph), "--forceCompute",
         ]
         write_status(status_path, status="running", stage="photogrammetry", progress=5,
                      message="Executando Structure-from-Motion, Depth Maps, Meshing e Texturing.",
