@@ -103,7 +103,35 @@ Configure PHOTO2GAME_VISION_API_URL, PHOTO2GAME_VISION_API_KEY e PHOTO2GAME_VISI
 
 Os artefatos ficam em projects/<id>/hybrid/<version>/. A aprovação visual não aprova colliders Rapier nem substitui a aprovação física.
 
-### Como rodar
+#
+## Segmentação semântica face-level em superfícies contínuas
+
+O módulo `semantic_surface_segmentation.py` permite localizar portas, janelas, painéis e outras regiões mesmo quando estão fundidos topologicamente à mesma malha da parede.
+
+### Fluxo
+
+1. Na seção **Segmentação semântica de superfícies contínuas**, informe uma versão híbrida e gere os seis mapas de IDs de triângulos/depth buffer: frontal, traseira, esquerda, direita, superior e frontal 3/4.
+2. Gere uma máscara binária PNG para cada vista usando SAM/SAM2, Grounded-SAM ou anotação manual. A máscara deve usar exatamente o enquadramento e a resolução de 512×512 do mapa correspondente: branco = região semântica; preto = restante.
+3. Envie as seis máscaras e o rótulo semântico. A API projeta os pixels positivos para os IDs de face visíveis, combina evidências por câmera e agrupa faces selecionadas em regiões conectadas.
+4. Selecione uma região e aplique escala, translação ou rotação local. A nova versão é imutável e requer nova renderização, avaliação e aprovação visual.
+
+### Endpoints
+
+- `POST /api/hybrid/segmentation/<pid>/<version>/views`: cria os seis mapas de ID/depth e o manifesto de câmeras.
+- `POST /api/hybrid/segmentation/<pid>/<version>/project`: recebe `label`, `min_votes` e `mask_front`, `mask_back`, `mask_left`, `mask_right`, `mask_top`, `mask_front_three_quarter` (PNG).
+- `POST /api/hybrid/segmentation/<pid>/<version>/refine`: recebe `region_id`, `operation`, `falloff_rings` e cria uma nova versão GLB.
+
+### Garantias e limites
+
+- O ID-buffer associa pixels visíveis a triângulos específicos, com profundidade para resolver oclusão entre faces.
+- Máscaras de câmeras diferentes são combinadas por voto; a evidência de cada vista fica registrada em `semantic_regions.json`.
+- A edição opera nos vértices da malha original, sem separar a região em outra peça. Vértices na borda recebem peso zero e os vértices internos recebem uma transição suave por anéis de adjacência. Isso mantém a continuidade geométrica sem abrir uma costura na seleção.
+- Topologia, índices de faces, UVs, materiais PBR e cores por face são preservados no novo GLB. A versão fonte não é modificada.
+- Faces ocultas não são inferidas. Uma região que não aparece em nenhuma máscara não pode ser localizada. O sistema recebe máscaras prontas; ele não instala nem executa automaticamente SAM/SAM2 ou Grounded-SAM.
+- A suavização por anéis é uma transição discreta na malha, não um solver de deformação física. Alterações grandes podem causar auto-interseções e exigem inspeção.
+- A aprovação visual continua separada da aprovação física/Rapier.
+
+## Como rodar
 
 ```bash
 pip install -r requirements.txt
