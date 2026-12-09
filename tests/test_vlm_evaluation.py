@@ -27,6 +27,18 @@ class VLMProviderTests(unittest.TestCase):
             self.assertNotIn("api_key", stored.lower())
             self.assertEqual(config["mode"], "vlm")
 
+    def test_each_provider_keeps_its_own_endpoint_and_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vlm.save_config(tmp, {"provider_id": "qwen_vl_chat", "mode": "vlm",
+                "endpoint": "http://localhost:8001/v1/chat/completions", "model": "Qwen/local"})
+            vlm.save_config(tmp, {"provider_id": "moondream2", "mode": "vlm",
+                "endpoint": "http://localhost:8002/v1/chat/completions", "model": "moondream/remote"})
+            config_file = Path(tmp) / "hybrid" / "vlm_config.json"
+            raw = json.loads(config_file.read_text(encoding="utf-8"))
+            self.assertEqual(raw["providers"]["qwen_vl_chat"]["endpoint"], "http://localhost:8001/v1/chat/completions")
+            self.assertEqual(raw["providers"]["moondream2"]["endpoint"], "http://localhost:8002/v1/chat/completions")
+            self.assertEqual(vlm.get_config(tmp)["provider_id"], "moondream2")
+
     def test_geometry_only_mode_is_explicit(self):
         with tempfile.TemporaryDirectory() as tmp:
             vlm.save_config(tmp, {"provider_id": "moondream2", "mode": "geometry_only"})
