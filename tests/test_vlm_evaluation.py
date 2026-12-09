@@ -71,6 +71,7 @@ class VLMProviderTests(unittest.TestCase):
             scene.add_geometry(second, node_name="stone_wall", geom_name="wall_mesh",
                                transform=trimesh.transformations.translation_matrix([4, 0, 0]))
             scene.export(source)
+            source_bytes = source.read_bytes()
             inventory = vlm.component_inventory(source)
             self.assertEqual({x["target_node"] for x in inventory}, {"front_door", "stone_wall"})
             door = next(x for x in inventory if x["target_node"] == "front_door")
@@ -87,10 +88,27 @@ class VLMProviderTests(unittest.TestCase):
             self.assertEqual(wall_before["bounds_min"], wall_after["bounds_min"])
             self.assertEqual(wall_before["bounds_max"], wall_after["bounds_max"])
             self.assertNotEqual(door["dimensions"], door_after["dimensions"])
-            self.assertEqual(source.read_bytes(), Path(source).read_bytes())
+            self.assertEqual(source.read_bytes(), source_bytes)
             loaded = trimesh.load(target, force="scene", process=False)
             self.assertEqual(loaded.geometry["door_mesh"].visual.material.name, "wood")
             self.assertEqual(loaded.geometry["wall_mesh"].visual.material.name, "stone")
+
+    def test_vlm_component_references_are_verified_against_inventory(self):
+        inventory = [{"component_id": "node:door", "target_node": "door", "target_geometry": "door_geo"}]
+        data = {"corrections": [
+            {"operation": "scale_component", "axis": "x", "factor": 1.05,
+             "component_id": "node:door", "target_node": "door"},
+            {"operation": "scale_component", "axis": "x", "factor": 1.05,
+             "component_id": "node:missing", "target_node": "missing"}
+        ], "issues": [
+            {"component_id": "node:door", "target_node": "door", "issue": "door too narrow"},
+            {"component_id": "node:missing", "target_node": "missing", "issue": "unbound"}
+        ]}
+        bound = vlm.bind_component_targets(data, inventory)
+        self.assertEqual(len(bound["corrections"]), 1)
+        self.assertEqual(bound["corrections"][0]["target_geometry"], "door_geo")
+        self.assertEqual(bound["issues"][0]["component_binding"], "verified")
+        self.assertEqual(bound["issues"][1]["component_binding"], "unresolved")
 
     def test_semantic_refinement_rejects_unknown_component(self):
         with tempfile.TemporaryDirectory() as tmp:
