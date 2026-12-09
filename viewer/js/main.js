@@ -87,7 +87,7 @@ function setProject(next, id) {
       materials.forEach((mat, index) => { if (mat) { mat.map = layer.originalMaps[index] ?? null; mat.needsUpdate = true; } });
       layer.texture.dispose();
     }
-    textureLayers.clear(); maskUndoStack.length = 0; maskRedoStack.length = 0;
+    textureLayers.clear(); cloneBrushSource=null; maskUndoStack.length = 0; maskRedoStack.length = 0;
     updateMaskHistoryButtons();
   }
   completedMapAnythingJobId = null;
@@ -1258,17 +1258,63 @@ function createTextureLayer(mesh,width=1024,height=1024){
   for(const mat of materials){if(!mat)continue;mat.map=texture;mat.needsUpdate=true;}
   const layer={canvas,texture,originalMaps};textureLayers.set(mesh,layer);return layer;
 }
-function paintTextureHit(hit){
-  const mesh=hit.object;
-  if(!hit.uv||!mesh.geometry?.attributes?.uv)return false;
-  const layer=textureLayers.get(mesh)||createTextureLayer(mesh);
-  const ctx=layer.canvas.getContext("2d");
-  const radius=Math.max(1,Number($("mask-brush-size")?.value||24)*2);
-  const x=hit.uv.x*layer.canvas.width,y=(1-hit.uv.y)*layer.canvas.height;
-  ctx.save();ctx.globalAlpha=Math.min(1,Math.max(.02,Number($("mask-texture-opacity")?.value||.8)));
-  ctx.fillStyle=$("mask-texture-color")?.value||"#ff4d4d";
-  ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.restore();
-  layer.texture.needsUpdate=true;return true;
+let cloneBrushSource=null;
+function uvPoint(mesh,vertexId,layer){
+  const uv=mesh.geometry.attributes.uv;
+  if(!uv)return null;
+  return {x:uv.getX(vertexId)*layer.canvas.width,y:(1-uv.getY(vertexId))*layer.canvas.height};
+}
+function hitFaceUv(hit,layer){
+  const g=hit.object.geometry,uv=g.attributes.uv;if(!uv||hit.faceIndex==null)return null;
+  const ids=g.index?[g.index.getX(hit.faceIndex*3),g.index.getX(hit.faceIndex*3+1),g.index.getX(hit.faceIndex*3+2)]:[hit.faceIndex*3,hit.faceIndex*3+1,hit.faceIndex*3+2];
+  return ids.map(id=>uvPoint(hit.object,id,layer));
+}
+function brushRadius(layer){return Math.max(2,Number($("mask-brush-size")?.value||24)*Math.max(layer.canvas.width,layer.canvas.height)/768);}
+function brushOpacity(){return Math.min(1,Math.max(.02,Number($("mask-texture-opacity")?.value||.8)));}
+function textureContext(hit){
+  if(!hit.uv||!hit.object.geometry?.attributes?.uv)return null;
+  const layer=textureLayers.get(hit.object)||createTextureLayer(hit.object);
+  return {mesh:hit.object,layer,ctx:layer.canvas.getContext("2d"),x:hit.uv.x*layer.canvas.width,y:(1-hit.uv.y)*layer.canvas.height,radius:brushRadius(layer)};
+}
+function paintTextureHit(hit,kind="texture"){
+  const t=textureContext(hit);if(!t)return false;
+  const {mesh,layer,ctx,x,y,radius}=t,uvTriangle=hitFaceUv(hit,layer);
+  ctx.save();ctx.globalAlpha=brushOpacity();ctx.fillStyle=$("mask-texture-color")?.value||"#ff4d4d";ctx.strokeStyle=ctx.fillStyle;
+  if(kind==="paint-area"&&uvTriangle){
+    ctx.beginPath();ctx.moveTo(uvTriangle[0].x,uvTriangle[0].y);for(let i=1;i<3;i++)ctx.lineTo(uvTriangle[i].x,uvTriangle[i].y);ctx.closePath();ctx.fill();
+  }else if(kind==="paint-edge"&&uvTriangle){
+    ctx.lineWidth=Math.max(2,radius*.22);ctx.lineJoin="round";ctx.lineCap="round";ctx.beginPath();
+    ctx.moveTo(uvTriangle[0].x,uvTriangle[0].y);ctx.lineTo(uvTriangle[1].x,uvTriangle[1].y);ctx.lineTo(uvTriangle[2].x,uvTriangle[2].y);ctx.closePath();ctx.stroke();
+  }else{
+    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();layer.texture.needsUpdate=true;return true;
+}
+function cloneTextureHit(hit){
+  const t=textureContext(hit);if(!t)return false;
+  if(!cloneBrushSource){
+    const snapshot=document.createElement("canvas");snapshot.width=t.layer.canvas.width;snapshot.height=t.layer.canvas.height;
+    snapshot.getContext("2d").drawImage(t.layer.canvas,0,0);
+    cloneBrushSource={mesh:t.mesh,x:t.x,y:t.y,snapshot};
+    if(maskStatus)maskStatus.textContent="Origem do carimbo clonador definida. Pinte a área de destino na mesma malha.";
+    return false;
+  }
+  if(cloneBrushSource.mesh!==t.mesh){if(maskStatus)maskStatus.textContent="O pincel de clonagem só opera na mesma malha. Defina outra origem com Alt+clique.";return false;}
+  const {snapshot,x,y}=cloneBrushSource,r=t.radius,ctx=t.ctx;
+  const sx=x-r,sy=y-r,diameter=r*2;
+  ctx.save();ctx.beginPath();ctx.arc(t.x,t.y,r,0,Math.PI*2);ctx.clip();ctx.globalAlpha=brushOpacity();
+  ctx.drawImage(snapshot,sx,sy,diameter,diameter,t.x-r,t.y-r,diameter,diameter);ctx.restore();
+  cloneBrushSource.x+=t.x-(cloneBrushSource.lastX??t.x);cloneBrushSource.y+=t.y-(cloneBrushSource.lastY??t.y);
+  cloneBrushSource.lastX=t.x;cloneBrushSource.lastY=t.y;
+  t.layer.texture.needsUpdate=true;return true;
+}
+function smoothTextureHit(hit){
+  const t=textureContext(hit);if(!t)return false;
+  const snapshot=document.createElement("canvas");snapshot.width=t.layer.canvas.width;snapshot.height=t.layer.canvas.height;
+  snapshot.getContext("2d").drawImage(t.layer.canvas,0,0);
+  t.ctx.save();t.ctx.beginPath();t.ctx.arc(t.x,t.y,t.radius,0,Math.PI*2);t.ctx.clip();
+  t.ctx.globalAlpha=brushOpacity();t.ctx.filter="blur("+Math.max(1,t.radius*.12)+"px)";
+  t.ctx.drawImage(snapshot,0,0);t.ctx.restore();t.layer.texture.needsUpdate=true;return true;
 }
 function faceAdjacency(mesh,maxDihedral=180){
   const geometry=mesh.geometry,index=geometry.index;
@@ -1351,6 +1397,24 @@ function maskHit(event) {
 }
 renderer.domElement.addEventListener("pointerup",()=>{orbit.enabled=mode==="edit";});
 renderer.domElement.addEventListener("pointercancel",()=>{if(maskEditorEnabled)orbit.enabled=true;});
+function applyFaceEdgeBrush(mesh,hitFaces,kind){
+  if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
+  const selected=maskSelection.get(mesh),neighbors=faceAdjacency(mesh,Number($("mask-dihedral")?.value||75));
+  const local=new Set();for(const f of hitFaces){local.add(f);for(const n of neighbors[f]||[])local.add(n);}
+  const before=new Set(selected),next=new Set(selected);
+  for(const f of local){
+    const linked=[...(neighbors[f]||[])];if(!linked.length)continue;
+    const votes=linked.reduce((n,id)=>n+(before.has(id)?1:0),0);
+    if(kind==="smooth-edges"){
+      if(votes>linked.length/2)next.add(f);
+      else if(votes<linked.length/2)next.delete(f);
+    }else{
+      if(before.has(f)&&votes===0)next.delete(f);
+      else if(!before.has(f)&&votes>=Math.max(2,Math.ceil(linked.length*.6)))next.add(f);
+    }
+  }
+  selected.clear();for(const f of next)selected.add(f);rebuildMaskOverlay(mesh);
+}
 function applyMaskPointer(event){
   const mode=$("mask-edit-mode")?.value||"select";
   const radius=mode==="select"?0:Number($("mask-brush-size")?.value||24);
@@ -1360,10 +1424,20 @@ function applyMaskPointer(event){
     if(radius&&x*x+y*y>radius*radius)continue;
     const hit=maskHit({clientX:event.clientX+x,clientY:event.clientY+y});
     if(!hit)continue;
-    if(mode==="texture"){if(paintTextureHit(hit))recordEditorChange();continue;}
+    if(["texture","paint-area","paint-edge","smooth-area"].includes(mode)){
+      const changed=mode==="smooth-area"?smoothTextureHit(hit):paintTextureHit(hit,mode);
+      if(changed)recordEditorChange();continue;
+    }
+    if(mode==="clone"){
+      if(event.altKey){cloneBrushSource=null;cloneTextureHit(hit);continue;}
+      if(cloneTextureHit(hit))recordEditorChange();continue;
+    }
     if(hit.faceIndex!=null){if(!hits.has(hit.object))hits.set(hit.object,new Set());hits.get(hit.object).add(hit.faceIndex);}
   }
   for(const [mesh,hitFaces] of hits){
+    if(mode==="smooth-edges"||mode==="refine-edges"){
+      applyFaceEdgeBrush(mesh,hitFaces,mode);recordEditorChange();continue;
+    }
     if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
     const faces=maskSelection.get(mesh),remove=mode==="erase"||event.altKey;
     for(const face of hitFaces){if(remove)faces.delete(face);else faces.add(face);}

@@ -1,0 +1,33 @@
+flask
+numpy
+pillow
+trimesh
+opencv-python-headless
+# IA de profundidade (necessária para gerar o relevo a partir da foto):
+torch
+transformers
+# Melhora de foto: super-resolução ONNX (Real-ESRGAN) e melhora de iluminação (SCI)
+# Sem onnxruntime o sistema usa Lanczos + CLAHE OpenCV (sempre disponível)
+# onnxruntime        # CPU
+# onnxruntime-gpu    # GPU NVIDIA (substitui o anterior)
+# Opcional: permite converter para FBX/.blend sem instalar o Blender separado (Python 3.11)
+# bpy
+# Opcional: outpainting das laterais por difusão (PHOTO2GAME_OUTPAINT=sd)
+# diffusers
+# accelerate
+
+# Optional client for cloud semantic segmentation
+huggingface_hub
+
+# HTTP clients for local/cloud Image-to-3D model services
+requests
+
+# Open3D is optional; install separately to enable geometry cleanup/collision proxies:
+# pip install open3d
+
+# Optional local VLM acceleration and EGL/off-screen rendering:
+# pip install accelerate pyrender PyOpenGL pyglet
+
+# Optional local semantic segmentation: install upstream GroundingDINO and SAM2 repositories separately.
+# Configure PHOTO2GAME_GROUNDINGDINO_CONFIG, PHOTO2GAME_GROUNDINGDINO_CHECKPOINT,
+# PHOTO2GAME_SAM2_CONFIG and PHOTO2GAME_SAM2_CHECKPOINT to local config/checkpoint files.
