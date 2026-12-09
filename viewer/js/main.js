@@ -1314,7 +1314,7 @@ async function captureSemanticViews() {
   const center=box.getCenter(new THREE.Vector3()),radius=Math.max(box.getSize(new THREE.Vector3()).length()*1.8,1);
   const dirs=[[0,0,1],[0,0,-1],[-1,0,0],[1,0,0],[0,1,0],[1,.65,1]];
   const upHints=[[0,1,0],[0,1,0],[0,1,0],[0,1,0],[0,0,-1],[0,1,0]];
-  const original={position:camera.position.clone(),quaternion:camera.quaternion.clone(),aspect:camera.aspect,fov:camera.fov,pixelRatio:renderer.getPixelRatio()};
+  const original={position:camera.position.clone(),quaternion:camera.quaternion.clone(),aspect:camera.aspect,fov:camera.fov,near:camera.near,far:camera.far,pixelRatio:renderer.getPixelRatio()};
   const size=768,files=[];
   const overlayVisibility=[];
   scene.traverse(o=>{if(o.userData.maskOverlay){overlayVisibility.push([o,o.visible]);o.visible=false;}});
@@ -1325,7 +1325,7 @@ async function captureSemanticViews() {
       if(spec){
         camera.position.fromArray(spec.eye);camera.up.fromArray(spec.up);
         camera.lookAt(new THREE.Vector3().fromArray(spec.center));
-        camera.fov=2*Math.atan(768/(2*spec.focal))*(180/Math.PI);
+        camera.fov=2*Math.atan(768/(2*spec.focal))*(180/Math.PI);camera.near=spec.near;camera.far=spec.far;
       }else{
         const dir=new THREE.Vector3(...dirs[i]).normalize();
         camera.position.copy(center).addScaledVector(dir,radius);
@@ -1340,7 +1340,7 @@ async function captureSemanticViews() {
   }finally{
     for(const [o,v] of overlayVisibility)o.visible=v;
     camera.position.copy(original.position);camera.quaternion.copy(original.quaternion);
-    camera.aspect=original.aspect;camera.fov=original.fov;camera.updateProjectionMatrix();
+    camera.aspect=original.aspect;camera.fov=original.fov;camera.near=original.near;camera.far=original.far;camera.updateProjectionMatrix();
     renderer.setPixelRatio(original.pixelRatio);renderer.setSize(window.innerWidth,window.innerHeight);renderer.render(scene,camera);
   }
   return files;
