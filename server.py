@@ -1258,6 +1258,21 @@ def hybrid_semantic_text_prompt(pid, version):
         return jsonify(error=f"{type(exc).__name__}: {exc}"),500
 
 
+@app.post("/api/hybrid/segmentation/<pid>/<version>/manual")
+def hybrid_semantic_manual(pid, version):
+    if not re.fullmatch(r"v[0-9]{13}",version): abort(400,"Versão inválida.")
+    payload=request.get_json(silent=True) or {}
+    try:
+        import semantic_surface_segmentation as semantic
+        result=semantic.project_manual_face_selection(
+            project_dir(pid)/"hybrid"/version,
+            str(payload.get("label","Seleção manual")),
+            payload.get("targets",[]))
+        return jsonify(ok=True,result={"regions":result["regions"],"selected_face_ids":result["selected_face_ids"]})
+    except FileNotFoundError as exc: return jsonify(error=str(exc)),404
+    except (ValueError,TypeError) as exc: return jsonify(error=str(exc)),400
+
+
 @app.post("/api/hybrid/segmentation/<pid>/<version>/views")
 def hybrid_semantic_views(pid, version):
     """Create six camera-aligned triangle-ID/depth maps for semantic mask projection."""
