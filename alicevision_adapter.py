@@ -153,4 +153,7 @@ def get_job(project_folder: str | Path, job_id: str) -> dict:
             data["meshroom_project_url"] = prefix + project_file.name
         if log_file.is_file():
             data["meshroom_log_url"] = f"/projects/{folder.name}/{job_dir.relative_to(folder).as_posix()}/meshroom.log"
+        workspace_file = job_dir / "meshroom_workspace.zip"
+        if workspace_file.is_file():
+            data["meshroom_workspace_url"] = f"/projects/{folder.name}/{job_dir.relative_to(folder).as_posix()}/meshroom_workspace.zip"
     return data
