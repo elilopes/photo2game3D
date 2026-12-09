@@ -1072,6 +1072,33 @@ $('geometry-pcl-run')?.addEventListener('click', async () => {
   }
 });
 
+async function refreshHybridStatus() {
+ const target=$("hybrid-status"); if(!target) return;
+ try { const s=await api("/api/hybrid/status"); target.textContent="Procedural: disponível · Renderer: "+(s.multi_view_renderer?"disponível":"não instalado")+" · Crítica VLM: "+(s.visual_critic?"configurada":"não configurada"); }
+ catch(e) { target.textContent="Status indisponível: "+e.message; }
+}
+$("hybrid-generate")?.addEventListener("click", async () => {
+ const target=$("hybrid-result"), button=$("hybrid-generate"); if(!pid||pid==="novo"){target.textContent="Gere ou abra um projeto primeiro.";return;}
+ let parameters; try{parameters=JSON.parse($("hybrid-parameters").value||"{}");}catch{target.textContent="Parâmetros JSON inválidos.";return;}
+ const fd=new FormData(); fd.append("category",$("hybrid-category").value); fd.append("parameters",JSON.stringify(parameters)); const ref=$("hybrid-reference").files[0]; if(ref) fd.append("reference",ref,ref.name);
+ button.disabled=true; target.textContent="Gerando candidatos...";
+ try{const response=await api("/api/hybrid/generate/"+pid,{method:"POST",body:fd}); const r=response.result; $("hybrid-version").value=r.version; target.replaceChildren(document.createTextNode("Versão "+r.version+" · "));
+ for(const [label,url] of [["Procedural",r.procedural_url],["Híbrido",r.hybrid_url]]){const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener";a.textContent="Abrir GLB "+label;target.append(a,document.createTextNode(" · "));}
+ if(r.ai_error) target.append(document.createTextNode("IA: "+r.ai_error+" · ")); target.append(document.createTextNode(r.note));
+ }catch(e){target.textContent="Geração falhou: "+e.message;}finally{button.disabled=false;refreshHybridStatus();}
+});
+$("hybrid-review")?.addEventListener("click", async()=>{
+ const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim(),button=$("hybrid-review"); if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe uma versão.";return;} button.disabled=true;target.textContent="Renderizando e avaliando...";
+ try{const r=(await api("/api/hybrid/review/"+pid+"/"+version,{method:"POST"})).result; target.textContent="Geometria: "+(r.geometry.valid?"válida":"inválida")+" · Vistas: "+(r.rendering.available?"geradas":"indisponíveis")+" · Crítica: "+r.visual_critic.status+(r.visual_critic.scores?" · geral "+r.visual_critic.scores.overall+"/100":"")+" · Elegível: "+r.approval_ready;
+ for(const name of r.rendering.views||[]){const a=document.createElement("a");a.href="/projects/"+pid+"/hybrid/"+version+"/views/"+name;a.target="_blank";a.rel="noopener";a.textContent=name;target.append(" · ",a);} if(r.rendering.error)target.append(document.createTextNode(" · "+r.rendering.error));if(r.visual_critic.error)target.append(document.createTextNode(" · "+r.visual_critic.error));
+ }catch(e){target.textContent="Avaliação falhou: "+e.message;}finally{button.disabled=false;}
+});
+$("hybrid-refine")?.addEventListener("click",async()=>{
+ const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim(); if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}
+ try{const r=(await api("/api/hybrid/refine/"+pid+"/"+version,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({notes:$("hybrid-corrections").value,parameters:JSON.parse($("hybrid-parameters").value||"{}")})})).result;$("hybrid-version").value=r.version;target.textContent="Nova versão "+r.version+" criada; a anterior foi preservada. Execute novamente a avaliação.";}catch(e){target.textContent="Refinamento falhou: "+e.message;}
+});
+$("hybrid-approve")?.addEventListener("click",async()=>{const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim();if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}try{const r=await api("/api/hybrid/approve/"+pid+"/"+version,{method:"POST"});target.textContent=r.note;}catch(e){target.textContent="Aprovação recusada: "+e.message;}});
+refreshHybridStatus();
 $('multiview-generate')?.addEventListener('click', async () => {
   const files=[...($('multiview-photos')?.files || [])], target=$('multiview-result');
   if(!pid || pid==='novo'){target.textContent='Gere primeiro um projeto enviando uma foto.';return;}
