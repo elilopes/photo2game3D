@@ -219,6 +219,15 @@
       </label>
       <button id="alicevision-generate" style="width:100%">Reconstruir ambiente com AliceVision</button>
       <div id="alicevision-result" class="muted"></div>
+    <section class="ai-model-card">
+      <div class="ai-model-title"><span>Fusão geométrica Open3D</span><span class="muted">Candidato unificado</span></div>
+      <p>Alinha os GLBs concluídos do MapAnything e do Meshroom/AliceVision com FPFH + RANSAC + ICP. Consolida superfícies sobrepostas por voxels e reconstrução Poisson, gerando um novo GLB sem alterar os candidatos de origem.</p>
+      <label>Voxel de fusão (unidades da cena)
+        <input id="geometry-fusion-voxel" type="number" min="0.002" max="0.25" step="0.001" value="0.025">
+      </label>
+      <button id="geometry-fusion-run" style="width:100%">Alinhar e fundir os dois candidatos</button>
+      <div id="geometry-fusion-result" class="muted">Conclua primeiro uma tarefa MapAnything e uma tarefa Meshroom/AliceVision neste projeto.</div>
+    </section>
     </section>
     <h3>Construção de ambientes 3D</h3>
     <section class="ai-model-card">
