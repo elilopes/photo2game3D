@@ -1005,9 +1005,52 @@ def hybrid_approve(pid, version):
     if not path.is_file(): abort(404, "Versão híbrida não encontrada.")
     manifest = json.loads(path.read_text(encoding="utf-8")); review = manifest.get("review") or {}
     if not review.get("approval_ready"): abort(409, "Requer geometria válida, seis vistas renderizadas e crítica visual real aprovada.")
+    import shutil
+    approved_dir = folder / "hybrid"
+    approved_dir.mkdir(parents=True, exist_ok=True)
+    approved_glb = approved_dir / "approved_visual.glb"
+    source_glb = folder / "hybrid" / version / "hybrid.glb"
+    if not source_glb.is_file(): abort(404, "GLB aprovado não encontrado.")
+    shutil.copy2(source_glb, approved_glb)
     manifest["approved_visual"] = True; manifest["approved_at"] = time.time()
+    manifest["approved_visual_path"] = "hybrid/approved_visual.glb"
+    manifest["approved_visual_url"] = f"/projects/{pid}/hybrid/approved_visual.glb"
+    (approved_dir / "approved_visual_manifest.json").write_text(
+        json.dumps({"version": version, "approved_at": manifest["approved_at"]}, indent=2), encoding="utf-8")
     path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    return jsonify(ok=True, version=version, approved_visual=True, note="Aprovação visual não aprova colliders Rapier nem substitui a aprovação física.")
+    return jsonify(ok=True, version=version, approved_visual=True,
+                   approved_visual_url=manifest["approved_visual_url"],
+                   note="Malha visual aprovada e publicada para o viewer/export. A aprovação Rapier continua independente.")
+
+
+@app.get("/api/hybrid/vlm/providers/<pid>")
+def hybrid_vlm_providers(pid):
+    import vlm_evaluation
+    return jsonify(vlm_evaluation.registry(project_dir(pid)))
+
+@app.put("/api/hybrid/vlm/config/<pid>")
+def hybrid_vlm_config(pid):
+    import vlm_evaluation
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict): abort(400, "Configuração JSON inválida.")
+    try:
+        config = vlm_evaluation.save_config(project_dir(pid), data)
+        return jsonify(ok=True, config=config, registry=vlm_evaluation.registry(project_dir(pid)))
+    except ValueError as exc: return jsonify(error=str(exc)), 400
+
+@app.get("/api/hybrid/approved/<pid>")
+def hybrid_approved_visual(pid):
+    folder = project_dir(pid)
+    manifest_path = folder / "hybrid" / "approved_visual_manifest.json"
+    approved_path = folder / "hybrid" / "approved_visual.glb"
+    if not approved_path.is_file():
+        return jsonify(approved=False)
+    meta = {}
+    if manifest_path.is_file():
+        try: meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception: meta = {}
+    return jsonify(approved=True, model_url=f"/projects/{pid}/hybrid/approved_visual.glb",
+                   version=meta.get("version"))
 
 @app.route("/api/scene/<pid>", methods=["GET", "PUT"])
 def scene_state(pid):
