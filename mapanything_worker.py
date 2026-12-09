@@ -89,6 +89,8 @@ def mesh_from_prediction(prediction, fallback_path: Path, stride: int = 2):
         confidence = _batch_first(conf_value)
         if confidence.ndim == 3 and confidence.shape[-1] == 1:
             confidence = confidence[..., 0]
+        if confidence.ndim == 3 and confidence.shape[0] == 1:
+            confidence = confidence[0]
         confidence = np.asarray(confidence, dtype=float)[::stride, ::stride]
         valid &= np.isfinite(confidence) & (confidence > 0)
 
