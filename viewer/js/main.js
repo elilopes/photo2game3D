@@ -1196,6 +1196,23 @@ function maskHit(event) {
   scene.traverse(o=>{if(o.isMesh&&!o.userData.maskOverlay&&o.visible&&o.geometry?.attributes?.position)targets.push(o);});
   return maskRaycaster.intersectObjects(targets,false)[0]||null;
 }
+renderer.domElement.addEventListener("pointermove",event=>{
+  if(!maskEditorEnabled||!maskActive||!(event.buttons&1))return;
+  const mode=$("mask-edit-mode")?.value||"select";if(mode==="select")return;
+  const radius=Number($("mask-brush-size")?.value||24),step=Math.max(5,Math.round(radius/3)),hits=new Map();
+  for(let y=-radius;y<=radius;y+=step)for(let x=-radius;x<=radius;x+=step){
+    if(x*x+y*y>radius*radius)continue;
+    const hit=maskHit({clientX:event.clientX+x,clientY:event.clientY+y});
+    if(hit&&hit.faceIndex!=null){if(!hits.has(hit.object))hits.set(hit.object,new Set());hits.get(hit.object).add(hit.faceIndex);}
+  }
+  for(const [mesh,hitFaces] of hits){
+    if(!maskSelection.has(mesh))maskSelection.set(mesh,new Set());
+    const faces=maskSelection.get(mesh),remove=mode==="erase"||event.altKey;
+    for(const face of hitFaces){if(remove)faces.delete(face);else faces.add(face);}
+    rebuildMaskOverlay(mesh);
+  }
+  updateMaskStatus();
+});
 renderer.domElement.addEventListener("pointerdown",event=>{
   if(!maskEditorEnabled||!maskActive||event.button!==0)return;
   const mode=$("mask-edit-mode")?.value||"select";
@@ -1215,8 +1232,14 @@ renderer.domElement.addEventListener("pointerdown",event=>{
   }
   updateMaskStatus();
 });
-$("mask-editor-toggle")?.addEventListener("click",()=>{
+$("mask-editor-toggle")?.addEventListener("click",async()=>{
   maskEditorEnabled=!maskEditorEnabled;maskActive=maskEditorEnabled;
+  if(maskEditorEnabled)setMode("edit");
+  try{
+    const ai=(await api("/api/hybrid/segmentation/status")).result;
+    const aiText=ai.available?"GroundingDINO + SAM2 disponíveis no servidor.":"GroundingDINO + SAM2 não configurados: "+(ai.missing_configuration||[]).join(", ");
+    const text=$("mask-text-status");if(text)text.textContent=aiText+" A seleção manual continua disponível.";
+  }catch{}
   $("mask-editor-toggle").classList.toggle("on",maskEditorEnabled);
   renderer.domElement.style.cursor=maskEditorEnabled?"crosshair":"";
   updateMaskStatus();
@@ -1271,12 +1294,12 @@ async function captureSemanticViews() {
   const center=box.getCenter(new THREE.Vector3()),radius=Math.max(box.getSize(new THREE.Vector3()).length()*1.8,1);
   const dirs=[[0,0,1],[0,0,-1],[-1,0,0],[1,0,0],[0,1,0],[1,.65,1]];
   const upHints=[[0,1,0],[0,1,0],[0,1,0],[0,1,0],[0,0,-1],[0,1,0]];
-  const original={position:camera.position.clone(),quaternion:camera.quaternion.clone(),aspect:camera.aspect,fov:camera.fov};
+  const original={position:camera.position.clone(),quaternion:camera.quaternion.clone(),aspect:camera.aspect,fov:camera.fov,pixelRatio:renderer.getPixelRatio()};
   const size=768,files=[];
   const overlayVisibility=[];
   scene.traverse(o=>{if(o.userData.maskOverlay){overlayVisibility.push([o,o.visible]);o.visible=false;}});
   try{
-    renderer.setSize(size,size,false);camera.aspect=1;camera.fov=2*Math.atan(1/(2*.92))*(180/Math.PI);camera.updateProjectionMatrix();
+    renderer.setPixelRatio(1);renderer.setSize(size,size,false);camera.aspect=1;camera.fov=2*Math.atan(1/(2*.92))*(180/Math.PI);camera.updateProjectionMatrix();
     for(let i=0;i<dirs.length;i++){
       const spec=semanticCameraViews?.[semanticViews[i]]?.camera;
       if(spec){
@@ -1298,7 +1321,7 @@ async function captureSemanticViews() {
     for(const [o,v] of overlayVisibility)o.visible=v;
     camera.position.copy(original.position);camera.quaternion.copy(original.quaternion);
     camera.aspect=original.aspect;camera.fov=original.fov;camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth,window.innerHeight);renderer.render(scene,camera);
+    renderer.setPixelRatio(original.pixelRatio);renderer.setSize(window.innerWidth,window.innerHeight);renderer.render(scene,camera);
   }
   return files;
 }
