@@ -1316,8 +1316,11 @@ function smoothTextureHit(hit){
   t.ctx.globalAlpha=brushOpacity();t.ctx.filter="blur("+Math.max(1,t.radius*.12)+"px)";
   t.ctx.drawImage(snapshot,0,0);t.ctx.restore();t.layer.texture.needsUpdate=true;return true;
 }
+const faceAdjacencyCache=new WeakMap();
 function faceAdjacency(mesh,maxDihedral=180){
-  const geometry=mesh.geometry,index=geometry.index;
+  const geometry=mesh.geometry,cached=faceAdjacencyCache.get(mesh);
+  if(cached&&cached.geometry===geometry&&cached.threshold===maxDihedral)return cached.neighbors;
+  const index=geometry.index;
   const count=index?index.count/3:geometry.attributes.position.count/3;
   const faces=[];
   for(let f=0;f<count;f++){
@@ -1343,6 +1346,7 @@ function faceAdjacency(mesh,maxDihedral=180){
   for(const linked of edges.values())for(let i=0;i<linked.length;i++)for(let j=i+1;j<linked.length;j++){
     const a=linked[i],b=linked[j];if(faces[a].dot(faces[b])>=cosine){neighbors[a].add(b);neighbors[b].add(a);}
   }
+  faceAdjacencyCache.set(mesh,{geometry,threshold:maxDihedral,neighbors});
   return neighbors;
 }
 
