@@ -334,14 +334,33 @@ def review_candidate(project_dir: str | Path, version: str, reference_image: Pat
     visual = vlm_evaluation.evaluate_visual(folder, manifest.get("category", "unknown"), images, reference_image)
     config = vlm_evaluation.get_config(folder)
     mode = config.get("mode", "vlm")
+    geometry_ready = bool(geometry.get("valid") and geometry.get("score", 0) >= 70)
     if mode == "geometry_only":
-        approval_ready = bool(geometry.get("valid") and render.get("available"))
+        approval_ready = bool(geometry_ready and render.get("available"))
     else:
-        approval_ready = bool(geometry.get("valid") and render.get("available") and visual.get("available")
+        approval_ready = bool(geometry_ready and render.get("available") and visual.get("available")
                               and visual.get("scores", {}).get("overall", 0) >= 70)
+    comparison = None
+    previous_version = manifest.get("refined_from")
+    if previous_version:
+        previous_manifest_path = folder / "hybrid" / previous_version / "manifest.json"
+        if previous_manifest_path.is_file():
+            previous_manifest = json.loads(previous_manifest_path.read_text(encoding="utf-8"))
+            previous_review = previous_manifest.get("review") or {}
+            previous_geometry = (previous_review.get("geometry") or {}).get("score")
+            previous_visual = ((previous_review.get("visual_critic") or {}).get("scores") or {}).get("overall")
+            current_visual = (visual.get("scores") or {}).get("overall")
+            comparison = {
+                "previous_version": previous_version,
+                "geometry_score_delta": round(geometry["score"] - previous_geometry, 2)
+                    if isinstance(previous_geometry, (int, float)) else None,
+                "visual_score_delta": round(current_visual - previous_visual, 2)
+                    if isinstance(current_visual, (int, float)) and isinstance(previous_visual, (int, float)) else None,
+                "previous_review_available": bool(previous_review),
+            }
     report = {
         "version": version, "mode": mode, "geometry": geometry, "rendering": render,
-        "visual_critic": visual, "approval_ready": approval_ready,
+        "visual_critic": visual, "comparison": comparison, "approval_ready": approval_ready,
         "evaluated_at": time.time(),
         "limitations": [
             "Métricas geométricas não substituem inspeção visual nem validam todos os defeitos topológicos.",
