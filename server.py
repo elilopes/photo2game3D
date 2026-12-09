@@ -40,6 +40,7 @@ import model_manager
 import reconstruction_pipeline
 import model_comparator
 import world_models
+import open3d_geometry
 import ai_model_settings
 
 # No Windows o registro às vezes devolve text/plain para .js e o navegador recusa os módulos.
@@ -164,6 +165,7 @@ def dependencies_status():
     package("Transformers", "transformers", True, "Pipeline de profundidade")
     package("Hugging Face Hub", "huggingface_hub", False, "Download automático dos pesos")
     package("Requests", "requests", False, "Integração com serviços Image-to-3D remotos")
+    package("Open3D", "open3d", False, "Limpeza geométrica e geração opcional de proxy de colisão")
 
     git_path = shutil.which("git")
     checks.append({"name": "Git", "available": bool(git_path), "required": False,
@@ -205,6 +207,7 @@ def status():
     return jsonify(depth=depthmod.available_backend(),
                    ai=ai_reconstruction.status(),
                    image_to_3d=image_to_3d.status(),
+                   geometry={"open3d": open3d_geometry.status()},
                    converter=converter_command(ROOT, ROOT) is not None,
                    enhance=photo_enhance.available_enhancements())
 
@@ -432,6 +435,37 @@ def generate():
     return jsonify(id=pid, relief_url=f"/projects/{pid}/cenario.glb", meta=meta)
 
 
+
+
+@app.post("/api/geometry/process/<pid>")
+def process_project_geometry(pid):
+    """Create an optional Open3D collision proxy without changing the visual GLB."""
+    folder = project_dir(pid)
+    data = request.get_json(silent=True) or {}
+    relative_path = data.get("path", "cenario.glb")
+    target_triangles = data.get("target_triangles", 50000)
+    try:
+        source = open3d_geometry.resolve_project_file(pid, relative_path)
+        result = open3d_geometry.process_mesh(
+            pid, source, folder / "geometry" / "open3d",
+            target_triangles=target_triangles,
+        )
+        result["url"] = f"/projects/{pid}/geometry/open3d/{result['artifact_file']}"
+        meta_path = folder / "meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["geometry_processing"] = result
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(ok=True, result=result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 503
+    except Exception as exc:
+        app.logger.exception("Processamento Open3D falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
 
 
 @app.post("/api/reconstruct/multiview/<pid>")
