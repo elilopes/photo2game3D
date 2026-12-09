@@ -167,6 +167,43 @@ def processing_texture_project(pid):
     except (ValueError, TypeError, json.JSONDecodeError) as exc: abort(400, str(exc))
 
 
+
+@app.post("/api/processing/<pid>/texture-bake")
+def processing_texture_bake(pid):
+    project=project_dir(pid); glb=request.files.get("glb"); image=request.files.get("image")
+    if glb is None or image is None: abort(400,"Envie os arquivos glb e image.")
+    try:
+        scene=trimesh.load(glb.stream,file_type="glb",force="scene",process=False)
+        if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
+        w2c=np.asarray(json.loads(request.form.get("world_to_camera","null")),dtype=float)
+        intrinsics=np.asarray(json.loads(request.form.get("intrinsics","null")),dtype=float)
+        resolution=int(request.form.get("resolution",2048))
+        reports={}
+        for node in sorted(scene.graph.nodes_geometry,key=str):
+            transform,geom=scene.graph.get(node)
+            mesh=scene.geometry[geom]
+            if not isinstance(mesh,trimesh.Trimesh): continue
+            mapped=uv_mapping.generate_uv(mesh,"preserve" if uv_mapping.validate_uv(mesh)["valid"] else "auto")
+            baked=texture_projection.bake_view_to_uv(mapped,image.stream,w2c,intrinsics,
+                    resolution=resolution,world_transform=transform)
+            old=getattr(mesh.visual,"material",None)
+            metallic=float(getattr(old,"metallicFactor",0.0) or 0.0)
+            roughness=float(getattr(old,"roughnessFactor",1.0) if getattr(old,"roughnessFactor",None) is not None else 1.0)
+            material=trimesh.visual.material.PBRMaterial(
+                name=str(getattr(old,"name","Photo2Game3D projected material")),
+                baseColorTexture=baked["image"],metallicFactor=metallic,roughnessFactor=roughness)
+            mapped.visual=trimesh.visual.texture.TextureVisuals(uv=np.asarray(mapped.visual.uv),material=material)
+            scene.geometry[geom]=mapped
+            reports[str(node)]={"coverage":baked["coverage"],"covered_texels":baked["covered_texels"],
+                                "resolution":baked["resolution"]}
+        out=project/"processing"; out.mkdir(exist_ok=True)
+        target=out/f"texture_bake_{uuid.uuid4().hex[:8]}.glb"
+        target.write_bytes(scene.export(file_type="glb"))
+        return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",report=reports,
+                       note="Baked calibrated view into UV atlas; uncovered texels remain transparent/black.")
+    except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc: abort(400,str(exc))
+
+
 @app.post("/api/processing/<pid>/mask")
 def processing_mask(pid):
     project = project_dir(pid)
