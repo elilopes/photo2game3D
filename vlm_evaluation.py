@@ -4,7 +4,7 @@ import base64, json, os, time, urllib.request
 from pathlib import Path
 import numpy as np
 import trimesh
-PROVIDERS={"qwen_vl_chat":{"label":"Qwen-VL-Chat","kind":"local_or_remote","default_model":"Qwen/Qwen-VL-Chat"},"moondream2":{"label":"Moondream2","kind":"local_or_remote","default_model":"vikhyatk/moondream2"},"deepseek_vl_chat":{"label":"DeepSeek-VL-Chat","kind":"remote","default_model":"deepseek-ai/deepseek-vl-7b-chat"},"llava_1_6_34b":{"label":"LLaVA 1.6 34B","kind":"remote","default_model":"llava-hf/llava-v1.6-34b-hf"},"kosmos2":{"label":"Kosmos-2","kind":"local_or_remote","default_model":"microsoft/kosmos-2-patch14-224"},"openai_compatible":{"label":"Endpoint OpenAI-compatible","kind":"remote","default_model":""}}
+PROVIDERS={"qwen_vl_chat":{"label":"Qwen-VL-Chat","kind":"local_or_remote","default_model":"Qwen/Qwen-VL-Chat"},"moondream2":{"label":"Moondream2","kind":"local_or_remote","default_model":"vikhyatk/moondream2"},"deepseek_vl_chat":{"label":"DeepSeek-VL-Chat","kind":"remote","default_model":"deepseek-ai/deepseek-vl-7b-chat"},"llava_1_6_34b":{"label":"LLaVA 1.6 34B","kind":"remote","default_model":"llava-hf/llava-v1.6-34b-hf"},"kosmos2":{"label":"Kosmos-2","kind":"remote","default_model":"microsoft/kosmos-2-patch14-224"},"openai_compatible":{"label":"Endpoint OpenAI-compatible","kind":"remote","default_model":""}}
 SCORE_KEYS=("silhouette","proportions","detail","materials","consistency","overall")
 ALLOWED={"scale_axis","translate_axis","uniform_scale"}
 CACHE={}
@@ -169,3 +169,15 @@ def apply_operations(source_glb,target_glb,operations):
   for node in list(scene.graph.nodes_geometry):
    transform,_=scene.graph.get(node); scene.graph.update(frame_to=node,matrix=matrix@transform)
  Path(target_glb).parent.mkdir(parents=True,exist_ok=True); scene.export(target_glb); return {"operations_applied":ops}
+
+
+def renderer_available() -> bool:
+    try:
+        import pyrender  # noqa: F401
+        return True
+    except Exception:
+        try:
+            import pyglet  # noqa: F401
+            return True
+        except Exception:
+            return False
