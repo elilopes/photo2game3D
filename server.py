@@ -22,6 +22,7 @@ import time
 import subprocess
 import sys
 import uuid
+import numpy as np
 import trimesh
 import zipfile
 
@@ -179,12 +180,13 @@ def processing_texture_bake(pid):
         intrinsics=np.asarray(json.loads(request.form.get("intrinsics","null")),dtype=float)
         resolution=int(request.form.get("resolution",2048))
         reports={}
+        source_image=Image.open(image.stream).convert("RGB")
         for node in sorted(scene.graph.nodes_geometry,key=str):
             transform,geom=scene.graph.get(node)
             mesh=scene.geometry[geom]
             if not isinstance(mesh,trimesh.Trimesh): continue
             mapped=uv_mapping.generate_uv(mesh,"preserve" if uv_mapping.validate_uv(mesh)["valid"] else "auto")
-            baked=texture_projection.bake_view_to_uv(mapped,image.stream,w2c,intrinsics,
+            baked=texture_projection.bake_view_to_uv(mapped,source_image,w2c,intrinsics,
                     resolution=resolution,world_transform=transform)
             old=getattr(mesh.visual,"material",None)
             metallic=float(getattr(old,"metallicFactor",0.0) or 0.0)
@@ -193,7 +195,9 @@ def processing_texture_bake(pid):
                 name=str(getattr(old,"name","Photo2Game3D projected material")),
                 baseColorTexture=baked["image"],metallicFactor=metallic,roughnessFactor=roughness)
             mapped.visual=trimesh.visual.texture.TextureVisuals(uv=np.asarray(mapped.visual.uv),material=material)
-            scene.geometry[geom]=mapped
+            baked_name=f"{geom}__texture_baked_{uuid.uuid4().hex[:8]}"
+            scene.geometry[baked_name]=mapped
+            scene.graph.update(frame_to=node,geometry=baked_name)
             reports[str(node)]={"coverage":baked["coverage"],"covered_texels":baked["covered_texels"],
                                 "resolution":baked["resolution"]}
         out=project/"processing"; out.mkdir(exist_ok=True)
