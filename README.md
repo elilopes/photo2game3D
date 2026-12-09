@@ -641,3 +641,35 @@ O GLB visual não é simplificado nem sobrescrito. A decomposição grava `geome
 No viewer, gere o candidato, inspecione a prévia e marque a confirmação antes de **Aprovar e integrar na cena principal**. O viewer carrega a malha visual original e cria colliders convexos estáticos com `Rapier.ColliderDesc.convexHull`. Ao reabrir o projeto, um manifesto aprovado é reaplicado automaticamente. A exportação da cena leva a malha visual; colliders são dados físicos runtime e não são exportados como geometria visível.
 
 **Limites:** CoACD é uma aproximação e pode preencher cavidades ou lacunas pequenas. A aprovação é uma ação manual, não uma certificação automática de fidelidade física. A decomposição não corrige escala arbitrária de SfM nem recupera áreas não observadas. O CI valida parâmetros, status e sintaxe, mas não executa CoACD real nem mede estabilidade/performance do Rapier em dispositivo-alvo.
+
+
+## Avaliação visual multimodal (VLM) do pipeline híbrido
+
+O avaliador VLM é desacoplado do gerador de ativos. A seleção e configuração por projeto é feita no painel **Pipeline híbrido de ativos 3D**.
+
+- Provedores registrados: Qwen-VL-Chat, Moondream2, DeepSeek-VL-Chat, LLaVA 1.6 34B, Kosmos-2 e endpoint OpenAI-compatible.
+- Qwen-VL-Chat e Moondream2 podem executar localmente via Transformers. Os outros modelos podem ser usados por endpoint remoto compatível; Qwen/Moondream também aceitam endpoint remoto.
+- Chaves de API não são gravadas no projeto. Configure `PHOTO2GAME_VLM_API_KEY` (ou a variável legada `PHOTO2GAME_VISION_API_KEY`) no ambiente do servidor.
+- Endpoint/modelo podem ser definidos no painel ou por `PHOTO2GAME_VLM_API_URL` e `PHOTO2GAME_VLM_MODEL`.
+- Para Moondream local: instale `accelerate` e informe o ID do Hugging Face ou o caminho local em **Caminho ou ID do modelo local**. O modelo pode ser baixado pelo Transformers na primeira execução.
+- Para Qwen local: informe `Qwen/Qwen-VL-Chat` ou o diretório local; a compatibilidade depende das versões de Transformers e dos requisitos do checkpoint.
+- Endpoints remotos precisam aceitar Chat Completions com imagens base64 e resposta JSON. O endpoint deve apontar para a rota completa de chat completions.
+- A crítica exige seis PNGs realmente renderizados. O backend tenta primeiro pyrender/EGL e usa o renderer Trimesh/pyglet como fallback. Instalação opcional: `pip install pyrender PyOpenGL pyglet`; o ambiente gráfico/headless também precisa oferecer EGL ou backend OpenGL compatível.
+- O modo **Somente métricas geométricas** funciona sem VLM. Ele não cria scores perceptuais.
+- A validação combina Trimesh com verificações Open3D opcionais. As métricas geométricas não equivalem à fidelidade visual e não substituem testes de colisão.
+- Operações de refinamento são limitadas a escala por eixo, escala uniforme e translação por eixo, com limites de magnitude. A resposta do VLM é validada antes de ser aplicada.
+- Aprovação visual publica `hybrid/approved_visual.glb` e permite carregá-lo no viewer. A decomposição e aprovação dos colliders Rapier continuam independentes.
+
+Variáveis de ambiente:
+
+```bash
+PHOTO2GAME_VLM_PROVIDER=qwen_vl_chat
+PHOTO2GAME_VLM_API_URL=http://127.0.0.1:8000/v1/chat/completions
+PHOTO2GAME_VLM_MODEL=Qwen/Qwen-VL-Chat
+PHOTO2GAME_VLM_API_KEY=...
+PHOTO2GAME_VLM_LOCAL_MODEL_PATH=
+PHOTO2GAME_VLM_DEVICE=auto
+PHOTO2GAME_VLM_TIMEOUT=180
+```
+
+Não configure uma chave real no repositório, README ou arquivos de projeto.
