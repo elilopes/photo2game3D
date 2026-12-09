@@ -296,19 +296,22 @@ def sample_with_cloudcompare(source_path: str | Path, output_dir: str | Path,
         raise ValueError("Arquivo de entrada CloudCompare inválido.")
     out = Path(output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    completed = subprocess.run(
-        [binary, "-SILENT", "-O", str(source), "-SAMPLE_MESH", "POINTS", str(points),
-         "-C_EXPORT_FMT", "PLY", "-SAVE_CLOUDS"],
-        cwd=str(out), capture_output=True, text=True,
-        timeout=min(max(int(timeout), 10), MAX_TOOL_TIMEOUT), check=False,
-    )
-    candidates = [*out.glob("*.ply")]
-    artifact = next((p for p in candidates if p.is_file() and p.stat().st_size > 0 and p.resolve() != source), None)
-    if completed.returncode != 0 or artifact is None:
-        raise RuntimeError("CloudCompare não gerou a nuvem amostrada: " +
-                           (completed.stderr or completed.stdout)[-3000:])
+    with tempfile.TemporaryDirectory(prefix="cloudcompare-", dir=str(out)) as tmp:
+        temp_dir = Path(tmp)
+        completed = subprocess.run(
+            [binary, "-SILENT", "-O", str(source), "-SAMPLE_MESH", "POINTS", str(points),
+             "-C_EXPORT_FMT", "PLY", "-SAVE_CLOUDS"],
+            cwd=str(temp_dir), capture_output=True, text=True,
+            timeout=min(max(int(timeout), 10), MAX_TOOL_TIMEOUT), check=False,
+        )
+        generated = next((p for p in temp_dir.glob("*.ply") if p.is_file() and p.stat().st_size > 0), None)
+        if completed.returncode != 0 or generated is None:
+            raise RuntimeError("CloudCompare não gerou a nuvem amostrada: " +
+                               (completed.stderr or completed.stdout)[-3000:])
+        artifact = out / "cloudcompare_sample.ply"
+        shutil.copy2(generated, artifact)
     import trimesh
-    cloud = trimesh.load(str(artifact), force="mesh", process=False)
+    cloud = trimesh.load(str(artifact), process=False)
     points_array = getattr(cloud, "vertices", [])
     return {
         "engine": "CloudCompare",
