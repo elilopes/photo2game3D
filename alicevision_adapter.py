@@ -85,10 +85,8 @@ def start_job(project_folder: str | Path, image_paths: list[Path]) -> dict:
     job_dir = folder / "alicevision" / job_id
     input_dir = job_dir / "input"
     output_dir = job_dir / "output"
-    cache_dir = job_dir / "cache"
     input_dir.mkdir(parents=True, exist_ok=False)
     output_dir.mkdir()
-    cache_dir.mkdir()
     for index, source in enumerate(image_paths, start=1):
         shutil.copy2(source, input_dir / f"view_{index:03d}{Path(source).suffix.lower() or '.jpg'}")
 
@@ -99,9 +97,8 @@ def start_job(project_folder: str | Path, image_paths: list[Path]) -> dict:
         "image_count": len(image_paths),
     })
     command = [
-        current["executable"], "--input", str(input_dir), "--output", str(output_dir),
-        "--cache", str(cache_dir), "--save", str(output_dir / "photogrammetry.mg"),
-        "--forceCompute",
+        sys.executable, str(WORKER), "--input-dir", str(input_dir),
+        "--output-dir", str(output_dir), "--meshroom-batch", current["executable"],
     ]
     env = os.environ.copy()
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
