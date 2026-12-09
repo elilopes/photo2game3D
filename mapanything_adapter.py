@@ -88,6 +88,13 @@ def start_job(project_id: str, project_folder: str | Path, image_paths: list[Pat
     job_id = uuid.uuid4().hex[:12]
     job_dir = folder / "mapanything" / job_id
     job_dir.mkdir(parents=True, exist_ok=False)
+    input_dir = job_dir / "input"
+    input_dir.mkdir()
+    for index, source in enumerate(image_paths, start=1):
+        suffix = Path(source).suffix.lower()
+        if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+            suffix = ".jpg"
+        shutil.copy2(source, input_dir / f"view_{index:03d}{suffix}")
     output_dir = job_dir / "output"
     output_dir.mkdir()
     status_path = output_dir / "status.json"
@@ -113,6 +120,7 @@ def start_job(project_id: str, project_folder: str | Path, image_paths: list[Pat
     except Exception:
         log.close()
         raise
+    log.close()
     PROCESSES[job_id] = process
     _write_json(status_path, {
         "job_id": job_id, "status": "running", "stage": "starting", "progress": 1,
