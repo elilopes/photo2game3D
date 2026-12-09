@@ -635,11 +635,11 @@ function clearMapAnythingPreview() {
   mapAnythingPreview = null;
 }
 
-async function showMapAnythingPreview(url) {
+async function showMapAnythingPreview(url, previewName = "MapAnything candidate preview (no colliders)") {
   const gltf = await gltfLoader.loadAsync(url);
   clearMapAnythingPreview();
   mapAnythingPreview = gltf.scene;
-  mapAnythingPreview.name = 'MapAnything candidate preview (no colliders)';
+  mapAnythingPreview.name = previewName;
   mapAnythingPreview.traverse(object => {
     if (object.isMesh) { object.castShadow = false; object.receiveShadow = true; }
   });
@@ -771,7 +771,7 @@ $('alicevision-generate')?.addEventListener('click', async () => {
         preview.textContent = 'Visualizar no palco (sem colisão)';
         preview.addEventListener('click', async () => {
           preview.disabled = true;
-          try { await showMapAnythingPreview(job.artifact_url); }
+          try { await showMapAnythingPreview(job.artifact_url, "AliceVision candidate preview (no colliders)"); }
           catch (error) { target.appendChild(document.createTextNode(' · Falha na prévia: ' + error.message)); }
           finally { preview.disabled = false; }
         });
