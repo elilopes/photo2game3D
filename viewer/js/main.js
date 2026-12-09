@@ -1180,6 +1180,13 @@ function captureEditorState() {
   return {masks,textures};
 }
 function restoreEditorState(state) {
+  for (const [mesh,layer] of [...textureLayers]) {
+    if(!state.textures.has(mesh)){
+      const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+      materials.forEach((mat,index)=>{if(mat)mat.map=layer.originalMaps[index]??null;});
+      layer.texture.dispose();textureLayers.delete(mesh);
+    }
+  }
   for (const [mesh,overlay] of maskOverlays) { scene.remove(overlay); overlay.geometry.dispose(); }
   maskOverlays.clear(); maskSelection.clear();
   for (const [mesh,faces] of state.masks) maskSelection.set(mesh,new Set(faces));
@@ -1235,8 +1242,9 @@ function createTextureLayer(mesh,width=1024,height=1024){
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
   texture.flipY=material?.map?.flipY??true;
   const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+  const originalMaps=materials.map(mat=>mat?.map||null);
   for(const mat of materials){if(!mat)continue;mat.map=texture;mat.needsUpdate=true;}
-  const layer={canvas,texture};textureLayers.set(mesh,layer);return layer;
+  const layer={canvas,texture,originalMaps};textureLayers.set(mesh,layer);return layer;
 }
 function paintTextureHit(hit){
   const mesh=hit.object;
