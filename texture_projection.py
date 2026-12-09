@@ -128,6 +128,33 @@ def bake_view_to_uv(mesh: trimesh.Trimesh, image, world_to_camera, intrinsics,
                         atlas[ny,nx]=atlas[y,x]
                         occupied[ny,nx]=True
                         new[ny,nx]=False
-    return {"image":Image.fromarray(atlas,"RGB"),"coverage":float(occupied.mean()),
+    return {"image":Image.fromarray(atlas,"RGB"),"mask":occupied.copy(),
+            "coverage":float(occupied.mean()),
             "covered_texels":int(np.count_nonzero(occupied)),"resolution":resolution,
             "method":"uv_triangle_barycentric_camera_projection"}
+
+
+def bake_views_to_uv(mesh: trimesh.Trimesh, views: list[dict], resolution: int = 2048,
+                     padding: int = 2, world_transform=None) -> dict:
+    """Bake and average multiple calibrated views into one UV atlas, using only covered texels."""
+    if not views: raise ValueError("At least one calibrated camera view is required.")
+    total=np.zeros((resolution,resolution,3),dtype=np.float64)
+    weights=np.zeros((resolution,resolution),dtype=np.float64)
+    per_view=[]
+    for index,view in enumerate(views):
+        if not all(key in view for key in ("image","world_to_camera","intrinsics")):
+            raise ValueError(f"View {index} requires image, world_to_camera and intrinsics.")
+        baked=bake_view_to_uv(mesh,view["image"],view["world_to_camera"],view["intrinsics"],
+                              resolution=resolution,padding=padding,world_transform=world_transform)
+        valid=np.asarray(baked["mask"],dtype=bool)
+        total[valid]+=np.asarray(baked["image"],dtype=np.uint8)[valid]
+        weights[valid]+=1.0
+        per_view.append({"index":index,"coverage":baked["coverage"],
+                         "covered_texels":baked["covered_texels"]})
+    covered=weights>0
+    atlas=np.zeros((resolution,resolution,3),dtype=np.uint8)
+    atlas[covered]=np.clip(total[covered]/weights[covered,None],0,255).astype(np.uint8)
+    return {"image":Image.fromarray(atlas,"RGB"),"mask":covered,
+            "coverage":float(covered.mean()),"covered_texels":int(covered.sum()),
+            "resolution":resolution,"views":per_view,
+            "method":"multi_view_uv_bake_average"}
