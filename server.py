@@ -42,6 +42,7 @@ import model_comparator
 import world_models
 import open3d_geometry
 import mapanything_adapter
+import alicevision_adapter
 import ai_model_settings
 
 # No Windows o registro às vezes devolve text/plain para .js e o navegador recusa os módulos.
@@ -213,6 +214,7 @@ def status():
                    image_to_3d=image_to_3d.status(),
                    geometry={"open3d": open3d_geometry.status()},
                    mapanything=mapanything_adapter.status(),
+                   alicevision=alicevision_adapter.status(),
                    converter=converter_command(ROOT, ROOT) is not None,
                    enhance=photo_enhance.available_enhancements())
 
@@ -550,6 +552,83 @@ def mapanything_job_status(pid, job_id):
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
+
+@app.get("/api/alicevision/status")
+def alicevision_status():
+    result = alicevision_adapter.status()
+    result["enabled"] = ai_model_settings.is_enabled("alicevision")
+    return jsonify(result)
+
+
+@app.post("/api/alicevision/reconstruct/<pid>")
+def alicevision_reconstruct(pid):
+    """Queue an AliceVision/Meshroom photogrammetry reconstruction from 2-100 photos."""
+    folder = project_dir(pid)
+    if not ai_model_settings.is_enabled("alicevision"):
+        abort(400, "AliceVision está desativado em Gerenciar IA.")
+    uploads = request.files.getlist("images")
+    if len(uploads) < 2 or len(uploads) > 100:
+        abort(400, "Envie de 2 a 100 fotografias do mesmo ambiente.")
+    incoming = folder / "alicevision" / ("incoming_" + uuid.uuid4().hex[:12])
+    incoming.mkdir(parents=True, exist_ok=False)
+    saved = []
+    try:
+        total_upload_bytes = 0
+        for index, upload in enumerate(uploads, start=1):
+            try:
+                upload.stream.seek(0, os.SEEK_END)
+                upload_bytes = upload.stream.tell()
+                upload.stream.seek(0)
+                total_upload_bytes += upload_bytes
+                if upload_bytes > 50 * 1024 * 1024 or total_upload_bytes > 1024 * 1024 * 1024:
+                    raise ValueError("Limite excedido: 50 MB por foto e 1 GB por tarefa.")
+                image = ImageOps.exif_transpose(Image.open(upload.stream)).convert("RGB")
+                if image.width < 128 or image.height < 128:
+                    raise ValueError("Imagem muito pequena para fotogrametria.")
+                image.thumbnail((6000, 6000))
+                target = incoming / f"view_{index:03d}.jpg"
+                image.save(target, format="JPEG", quality=95, optimize=True)
+                saved.append(target)
+            except Exception as exc:
+                raise ValueError(f"Fotografia {index} inválida: {exc}") from exc
+        result = alicevision_adapter.start_job(folder, saved)
+        return jsonify(ok=True, engine="AliceVision / Meshroom", **result), 202
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 503
+    except Exception as exc:
+        app.logger.exception("Falha ao iniciar AliceVision")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+    finally:
+        shutil.rmtree(incoming, ignore_errors=True)
+
+
+@app.get("/api/alicevision/jobs/<pid>/<job_id>")
+def alicevision_job_status(pid, job_id):
+    folder = project_dir(pid)
+    try:
+        result = alicevision_adapter.get_job(folder, job_id)
+        if result.get("status") == "completed":
+            meta_path = folder / "meta.json"
+            if meta_path.is_file():
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                jobs = meta.setdefault("alicevision_reconstructions", [])
+                if not any(item.get("job_id") == job_id for item in jobs):
+                    jobs.append({
+                        "job_id": job_id, "engine": "AliceVision / Meshroom",
+                        "artifact_url": result.get("artifact_url"),
+                        "metadata_url": result.get("metadata_url"),
+                        "report": result.get("report"),
+                    })
+                    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
 @app.post("/api/reconstruct/multiview/<pid>")
 def reconstruct_multiview(pid):
