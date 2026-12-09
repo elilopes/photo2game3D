@@ -1256,7 +1256,7 @@ $("mask-editor-toggle")?.addEventListener("click",async()=>{
   if(maskEditorEnabled)setMode("edit");
   try{
     const ai=(await api("/api/hybrid/segmentation/status")).result;
-    const aiText=ai.available?"GroundingDINO + SAM2 disponíveis no servidor.":"GroundingDINO + SAM2 não configurados: "+(ai.missing_configuration||[]).join(", ");
+    const aiText=ai.available?"GroundingDINO + SAM2 disponíveis no servidor.":"GroundingDINO + SAM2 indisponíveis. Variáveis ausentes: "+(ai.missing_configuration||[]).join(", ")+"; caminhos inválidos: "+(ai.invalid_paths||[]).join(", ");
     const text=$("mask-text-status");if(text)text.textContent=aiText+" A seleção manual continua disponível.";
   }catch{}
   $("mask-editor-toggle").classList.toggle("on",maskEditorEnabled);
