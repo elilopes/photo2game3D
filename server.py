@@ -42,6 +42,7 @@ import model_comparator
 import world_models
 import open3d_geometry
 import open3d_fusion
+import geometry_toolchain
 import mapanything_adapter
 import alicevision_adapter
 import ai_model_settings
@@ -213,7 +214,7 @@ def status():
     return jsonify(depth=depthmod.available_backend(),
                    ai=ai_reconstruction.status(),
                    image_to_3d=image_to_3d.status(),
-                   geometry={"open3d": open3d_geometry.status(), "fusion": open3d_fusion.status()},
+                   geometry={"open3d": open3d_geometry.status(), "fusion": open3d_fusion.status(), "toolchain": geometry_toolchain.status()},
                    mapanything=mapanything_adapter.status(),
                    alicevision={**alicevision_adapter.status(), "enabled": ai_model_settings.is_enabled("alicevision")},
                    converter=converter_command(ROOT, ROOT) is not None,
@@ -476,6 +477,47 @@ def process_project_geometry(pid):
         return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
 
 
+
+
+
+@app.get("/api/geometry/toolchain/status")
+def geometry_toolchain_status():
+    return jsonify(geometry=geometry_toolchain.status())
+
+
+@app.post("/api/geometry/validate/<pid>")
+def validate_project_geometry(pid):
+    folder = project_dir(pid)
+    data = request.get_json(silent=True) or {}
+    try:
+        relative_path = data.get("path", "geometry/fusion/geometria_unificada_open3d.glb")
+        source = open3d_geometry.resolve_project_file(pid, relative_path)
+        result = geometry_toolchain.validate_toolchain(
+            source, folder / "geometry" / "validation",
+            run_meshlab=bool(data.get("meshlab", False)),
+            run_cloudcompare=bool(data.get("cloudcompare", False)),
+            target_triangles=data.get("target_triangles", 180000),
+        )
+        result["source_path"] = relative_path
+        result["artifacts"] = [
+            {**item, "url": f"/projects/{pid}/geometry/validation/{item['artifact_file']}"}
+            for item in result.get("artifacts", [])
+        ]
+        meta_path = folder / "meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["geometry_validation"] = result
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(ok=True, result=result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 503
+    except Exception as exc:
+        app.logger.exception("Validação geométrica falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
 
 
 @app.post("/api/geometry/fuse/<pid>")
