@@ -53,7 +53,7 @@ def main() -> int:
             raise ValueError("São necessárias pelo menos duas fotografias.")
         graph = output_dir / "photogrammetry.mg"
         command = [
-            args.meshroom_batch, "--input", str(input_dir), "--output", str(output_dir),
+            args.meshroom_batch, "--pipeline", "photogrammetry", "--input", str(input_dir), "--output", str(output_dir),
             "--save", str(graph), "--forceCompute",
         ]
         write_status(status_path, status="running", stage="photogrammetry", progress=5,
