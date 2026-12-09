@@ -80,6 +80,10 @@ def start_job(project_id: str, project_folder: str | Path, image_paths: list[Pat
         raise RuntimeError("O worker mapanything_worker.py não foi encontrado.")
     if len(image_paths) < 2 or len(image_paths) > 30:
         raise ValueError("Envie de 2 a 30 fotografias.")
+    for active_id, active_process in list(PROCESSES.items()):
+        if active_process.poll() is None:
+            raise RuntimeError("Já existe uma tarefa MapAnything em execução. Aguarde sua conclusão.")
+        PROCESSES.pop(active_id, None)
     folder = Path(project_folder).resolve()
     for image in image_paths:
         resolved = Path(image).resolve()
