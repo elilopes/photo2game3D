@@ -262,17 +262,25 @@ def processing_optimize(pid):
     project=project_dir(pid); upload=request.files.get("glb")
     if upload is None: abort(400,"Envie o GLB no campo 'glb'.")
     try:
+        mode=request.form.get("mode","decimate")
         target_faces=int(request.form.get("target_faces","50000"))
         scene=trimesh.load(upload.stream,file_type="glb",force="scene",process=False)
         if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
         report={}
         for name,mesh in list(scene.geometry.items()):
-            if isinstance(mesh,trimesh.Trimesh) and len(mesh.faces)>target_faces:
+            if not isinstance(mesh,trimesh.Trimesh): continue
+            if mode=="decimate" and len(mesh.faces)>target_faces:
                 optimized,details=mesh_optimization.simplify_mesh(mesh,target_faces)
-                scene.geometry[name]=optimized; report[str(name)]=details
+            elif mode=="voxel_remesh":
+                optimized,details=mesh_optimization.voxel_remesh(mesh,float(request.form.get("pitch","0.05")))
+            elif mode=="decimate":
+                optimized,details=mesh.copy(),{"input_faces":len(mesh.faces),"output_faces":len(mesh.faces),"simplified":False}
+            else:
+                abort(400,"mode deve ser decimate ou voxel_remesh.")
+            scene.geometry[name]=optimized; report[str(name)]=details
         out=project/"processing"; out.mkdir(exist_ok=True)
         target=out/f"optimized_{uuid.uuid4().hex[:8]}.glb"; target.write_bytes(scene.export(file_type="glb"))
-        return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",report=report)
+        return jsonify(ok=True,url=f"/projects/{pid}/processing/{target.name}",mode=mode,report=report)
     except (ValueError,TypeError,RuntimeError) as exc: abort(400,str(exc))
 
 
