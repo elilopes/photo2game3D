@@ -213,7 +213,7 @@ def status():
     return jsonify(depth=depthmod.available_backend(),
                    ai=ai_reconstruction.status(),
                    image_to_3d=image_to_3d.status(),
-                   geometry={"open3d": open3d_geometry.status()},
+                   geometry={"open3d": open3d_geometry.status(), "fusion": open3d_fusion.status()},
                    mapanything=mapanything_adapter.status(),
                    alicevision={**alicevision_adapter.status(), "enabled": ai_model_settings.is_enabled("alicevision")},
                    converter=converter_command(ROOT, ROOT) is not None,
