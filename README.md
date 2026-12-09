@@ -89,6 +89,20 @@ Colour masks, in HSV space: green covers hue 65–170° with saturation above 0.
 
 ## Português
 
+### Pipeline híbrido de ativos 3D
+
+O módulo hybrid_asset_pipeline.py cria versões isoladas de ativos procedurais e, quando uma imagem é enviada, chama o dispatcher Image-to-3D existente. A composição inicial preserva a malha IA e adiciona uma base procedural proporcional; não é uma fusão semântica completa.
+
+- GET /api/hybrid/status: disponibilidade do gerador, renderer e configuração VLM.
+- POST /api/hybrid/generate/<project_id>: multipart com category, parameters (JSON) e reference opcional.
+- POST /api/hybrid/review/<project_id>/<version>: valida integridade, tenta renderizar seis vistas e chama o avaliador visual configurado.
+- POST /api/hybrid/refine/<project_id>/<version>: cria nova versão e preserva a anterior.
+- POST /api/hybrid/approve/<project_id>/<version>: só aprova quando geometria, seis vistas e crítica VLM real atendem ao limite.
+
+Configure PHOTO2GAME_VISION_API_URL, PHOTO2GAME_VISION_API_KEY e PHOTO2GAME_VISION_MODEL para um endpoint multimodal compatível com Chat Completions. O renderer off-screen depende de pyglet compatível. Sem essas dependências, a indisponibilidade é declarada, sem imagens ou scores fictícios.
+
+Os artefatos ficam em projects/<id>/hybrid/<version>/. A aprovação visual não aprova colliders Rapier nem substitui a aprovação física.
+
 ### Como rodar
 
 ```bash
