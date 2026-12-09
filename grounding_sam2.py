@@ -17,19 +17,21 @@ def status():
     checkpoint=os.getenv("PHOTO2GAME_GROUNDINGDINO_CHECKPOINT")
     sam_config=os.getenv("PHOTO2GAME_SAM2_CONFIG")
     sam_checkpoint=os.getenv("PHOTO2GAME_SAM2_CHECKPOINT")
-    missing=[name for name,value in (
+    configured=[
         ("PHOTO2GAME_GROUNDINGDINO_CONFIG",config),
         ("PHOTO2GAME_GROUNDINGDINO_CHECKPOINT",checkpoint),
         ("PHOTO2GAME_SAM2_CONFIG",sam_config),
-        ("PHOTO2GAME_SAM2_CHECKPOINT",sam_checkpoint)) if not value]
+        ("PHOTO2GAME_SAM2_CHECKPOINT",sam_checkpoint)]
+    missing=[name for name,value in configured if not value]
+    invalid=[name for name,value in configured if value and not Path(value).is_file()]
     try:
         import groundingdino
         import sam2
         packages=True
     except Exception:
         packages=False
-    return {"available":not missing and packages,"packages_available":packages,
-            "missing_configuration":missing,
+    return {"available":not missing and not invalid and packages,"packages_available":packages,
+            "missing_configuration":missing,"invalid_paths":invalid,
             "models":{"groundingdino":os.getenv("PHOTO2GAME_GROUNDINGDINO_MODEL","GroundingDINO"),
                       "sam2":os.getenv("PHOTO2GAME_SAM2_MODEL","SAM2")},
             "install_hint":"Install the official IDEA-Research/GroundingDINO and facebookresearch/sam2 packages, then configure local config/checkpoint paths."}
