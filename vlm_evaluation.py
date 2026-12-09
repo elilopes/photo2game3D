@@ -95,16 +95,16 @@ def evaluate_visual(project_dir,category,images,reference=None):
    if cache not in CACHE: CACHE[cache]=(AutoModelForCausalLM.from_pretrained(model_id,trust_remote_code=True,device_map=os.getenv("PHOTO2GAME_VLM_DEVICE","auto")),AutoTokenizer.from_pretrained(model_id,trust_remote_code=True))
    m,t=CACHE[cache]
    # Build a labeled contact sheet so the compact local model can compare all six views in one call.
-   tile=(384,384); sheet=Image.new("RGB",(tile[0]*3,tile[1]*2),(28,30,34)); draw=ImageDraw.Draw(sheet)
+   tile=(320,320); sheet=Image.new("RGB",(tile[0]*4,tile[1]*2),(28,30,34)); draw=ImageDraw.Draw(sheet)
    for index,p in enumerate(images):
     with Image.open(p) as im:
      im=im.convert("RGB"); im.thumbnail((tile[0]-12,tile[1]-38))
-     x=(index%3)*tile[0]+(tile[0]-im.width)//2; y=(index//3)*tile[1]+28
-     sheet.paste(im,(x,y)); draw.text(((index%3)*tile[0]+8,(index//3)*tile[1]+7),Path(p).stem,fill=(255,255,255))
+     x=(index%4)*tile[0]+(tile[0]-im.width)//2; y=(index//4)*tile[1]+28
+     sheet.paste(im,(x,y)); draw.text(((index%4)*tile[0]+8,(index//4)*tile[1]+7),Path(p).stem,fill=(255,255,255))
    if reference and Path(reference).is_file():
     with Image.open(reference) as ref:
      ref=ref.convert("RGB"); ref.thumbnail((tile[0]-12,tile[1]-38))
-     x=(tile[0]-ref.width)//2; y=tile[1]+28; sheet.paste(ref,(x,y)); draw.text((8,tile[1]+7),"reference",fill=(255,255,255))
+     x=2*tile[0]+(tile[0]-ref.width)//2; y=tile[1]+28; sheet.paste(ref,(x,y)); draw.text((2*tile[0]+8,tile[1]+7),"reference",fill=(255,255,255))
    answer=m.answer_question(sheet,prompt,t)
    data=parse_answer(answer)
    return {"available":True,"status":"completed","provider":model_id,"provider_id":provider,
