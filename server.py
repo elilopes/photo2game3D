@@ -532,6 +532,11 @@ def filter_project_pointcloud_pcl(pid):
             std_ratio=data.get("std_ratio", 1.5),
         )
         result["url"] = f"/projects/{pid}/geometry/pcl/{result['artifact_file']}"
+        meta_path = folder / "meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["geometry_pcl_filter"] = result
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         return jsonify(ok=True, result=result)
     except FileNotFoundError as exc:
         return jsonify(error=str(exc)), 404
