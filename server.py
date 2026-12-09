@@ -214,7 +214,7 @@ def status():
                    image_to_3d=image_to_3d.status(),
                    geometry={"open3d": open3d_geometry.status()},
                    mapanything=mapanything_adapter.status(),
-                   alicevision=alicevision_adapter.status(),
+                   alicevision={**alicevision_adapter.status(), "enabled": ai_model_settings.is_enabled("alicevision")},
                    converter=converter_command(ROOT, ROOT) is not None,
                    enhance=photo_enhance.available_enhancements())
 
