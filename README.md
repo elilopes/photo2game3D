@@ -673,3 +673,14 @@ PHOTO2GAME_VLM_TIMEOUT=180
 ```
 
 Não configure uma chave real no repositório, README ou arquivos de projeto.
+
+
+## Refinamento geométrico semântico por componente
+
+A revisão VLM agora recebe um inventário dos nós geométricos reais do GLB: identificador estável `component_id`, nó, geometria, bounds, dimensões, contagem de faces/vértices, tipo visual e presença de UV. Esse inventário é incluído no prompt multimodal.
+
+Para correções locais, o VLM deve retornar `scale_component`, `translate_component` ou `rotate_component`, incluindo `component_id` e `target_node` copiados do inventário. O backend valida a associação contra o GLB da versão revisada e descarta alvos inexistentes ou inconsistentes.
+
+As operações locais alteram somente a transformação do nó selecionado na cena Trimesh. Não reescrevem vértices, faces, índices UV ou materiais do componente; os demais nós permanecem inalterados. A versão de origem é imutável e cada refinamento cria outro GLB versionado. A UI mostra o inventário e os componentes modificados.
+
+**Limite explícito:** o escopo de edição atual é o nó geométrico GLB (objeto/componente). Se uma porta, janela ou detalhe estiver fundido dentro de uma única malha/nó, ainda não é isolado como região de faces. Nesse caso, o inventário não oferece uma seleção independente; é necessária segmentação semântica/face-level antes de editar essa região. As operações globais antigas permanecem disponíveis apenas como escopo global separado, não podem ser misturadas com operações locais numa mesma revisão.
