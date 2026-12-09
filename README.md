@@ -520,3 +520,17 @@ Arquivos ficam em projects/<id>/alicevision/<job_id>/, incluindo fotografias nor
 - Meshroom/AliceVision tem dependências e requisitos de hardware próprios. Confira a documentação e a licença da versão distribuída, incluindo componentes e codecs de terceiros.
 
 Documentação oficial: https://github.com/alicevision/meshroom · https://github.com/alicevision/AliceVision
+
+## Integração do Meshroom Desktop e projetos nativos
+
+O processamento Meshroom já é executado pelo Photo2Game3D em modo batch. Esta camada adicional preserva o projeto nativo `photogrammetry.mg` e disponibiliza os artefatos necessários para continuar a edição e a inspeção no Meshroom Desktop.
+
+- O processamento padrão usa o pipeline `photogrammetry` oficial.
+- A API está disponível com os nomes `/api/meshroom/*`; os caminhos antigos `/api/alicevision/*` continuam ativos por compatibilidade.
+- Ao concluir, a interface oferece o GLB candidato, o relatório JSON, o projeto `.mg` e o log.
+- Para continuar o trabalho, baixe o arquivo `.mg`, abra o Meshroom Desktop da mesma versão compatível e carregue o projeto. Mantenha o diretório de cache da tarefa junto ao projeto; o projeto Meshroom depende dos resultados intermediários armazenados no cache.
+- O projeto nativo é a fonte editável do grafo Meshroom. O GLB é apenas uma exportação de visualização/intercâmbio e não preserva o grafo de nós.
+- A integração não tenta iniciar uma aplicação desktop na máquina do navegador: o servidor pode estar remoto, portanto a abertura é feita pelo usuário no Meshroom instalado localmente.
+
+O comando batch segue a CLI oficial: `meshroom_batch --pipeline photogrammetry --input <pasta> --output <saída> --save <projeto.mg> --forceCompute`. Consulte a documentação de [meshroom_batch](https://meshroom-manual.readthedocs.io/en/latest/command-line/batch.html) e [instalação do Meshroom](https://meshroom-manual.readthedocs.io/en/latest/getting-started/install/index.html).
+
