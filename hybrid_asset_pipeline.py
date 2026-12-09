@@ -314,3 +314,89 @@ def refine_candidate(project_dir: str | Path, version: str, corrections: dict) -
     new_manifest.update(refined_from=version,corrections=new["corrections"])
     (new_dir/"manifest.json").write_text(json.dumps(new_manifest,ensure_ascii=False,indent=2),encoding="utf-8")
     return new_manifest
+
+
+# VLM Evaluation Engine integration. Kept here to preserve the existing pipeline API.
+def review_candidate(project_dir: str | Path, version: str, reference_image: Path | None = None) -> dict:
+    import vlm_evaluation
+    folder = Path(project_dir)
+    version_dir = folder / "hybrid" / version
+    manifest_path = version_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("Versão híbrida não encontrada.")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    glb = version_dir / "hybrid.glb"
+    if not glb.is_file():
+        raise FileNotFoundError("GLB da versão não encontrado.")
+    geometry = vlm_evaluation.geometry_metrics(glb)
+    render = _render_views(glb, version_dir / "views")
+    images = [version_dir / "views" / (name + ".png") for name in VIEWS] if render.get("available") else []
+    visual = vlm_evaluation.evaluate_visual(folder, manifest.get("category", "unknown"), images, reference_image)
+    config = vlm_evaluation.get_config(folder)
+    mode = config.get("mode", "vlm")
+    if mode == "geometry_only":
+        approval_ready = bool(geometry.get("valid") and render.get("available"))
+    else:
+        approval_ready = bool(geometry.get("valid") and render.get("available") and visual.get("available")
+                              and visual.get("scores", {}).get("overall", 0) >= 70)
+    report = {
+        "version": version, "mode": mode, "geometry": geometry, "rendering": render,
+        "visual_critic": visual, "approval_ready": approval_ready,
+        "evaluated_at": time.time(),
+        "limitations": [
+            "Métricas geométricas não substituem inspeção visual nem validam todos os defeitos topológicos.",
+            "Uma única foto não comprova a aparência das faces ocultas.",
+            "A aprovação visual não aprova automaticamente os colliders Rapier.",
+        ],
+    }
+    (version_dir / "review.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    manifest["review"] = report
+    manifest["review_history"] = (manifest.get("review_history") or []) + [{
+        "evaluated_at": report["evaluated_at"], "mode": mode, "approval_ready": approval_ready,
+        "visual_status": visual.get("status"), "geometry_valid": geometry.get("valid"),
+    }]
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return report
+
+
+def refine_candidate(project_dir: str | Path, version: str, corrections: dict) -> dict:
+    import shutil
+    import vlm_evaluation
+    folder = Path(project_dir)
+    source_dir = folder / "hybrid" / version
+    source_manifest = source_dir / "manifest.json"
+    if not source_manifest.is_file():
+        raise FileNotFoundError("Versão de origem não encontrada.")
+    manifest = json.loads(source_manifest.read_text(encoding="utf-8"))
+    operations = corrections.get("operations")
+    if operations is None:
+        operations = ((manifest.get("review") or {}).get("visual_critic") or {}).get("corrections", [])
+    operations = vlm_evaluation.validate_operations(operations)
+    if not operations:
+        raise ValueError("Nenhuma operação de refinamento permitida foi fornecida pela crítica ou pelo usuário.")
+    version_id = f"v{int(time.time() * 1000)}"
+    target_dir = folder / "hybrid" / version_id
+    suffix = 1
+    while target_dir.exists():
+        version_id = f"v{int(time.time() * 1000) + suffix}"
+        target_dir = folder / "hybrid" / version_id
+        suffix += 1
+    target_dir.mkdir(parents=True, exist_ok=False)
+    source_glb = source_dir / "hybrid.glb"
+    result = vlm_evaluation.apply_operations(source_glb, target_dir / "hybrid.glb", operations)
+    # Keep the procedural and AI candidate artifacts linked without mutating prior versions.
+    for name in ("procedural.glb",):
+        if (source_dir / name).is_file():
+            shutil.copy2(source_dir / name, target_dir / name)
+    refined = {
+        "version": version_id, "category": manifest.get("category", "unknown"),
+        "refined_from": version, "created_at": time.time(),
+        "hybrid_url": f"/projects/{folder.name}/hybrid/{version_id}/hybrid.glb",
+        "hybrid_path": str(target_dir / "hybrid.glb"),
+        "procedural_url": manifest.get("procedural_url"),
+        "candidates": manifest.get("candidates", []),
+        "refinement": result, "corrections": corrections.get("notes", ""),
+        "note": "Nova versão transformada por operações geométricas limitadas; a versão anterior foi preservada. Reavalie antes de aprovar.",
+    }
+    (target_dir / "manifest.json").write_text(json.dumps(refined, ensure_ascii=False, indent=2), encoding="utf-8")
+    return refined
