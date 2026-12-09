@@ -57,7 +57,8 @@ def status() -> dict:
             "role": "registro, ICP, fusão de nuvens e reconstrução de superfície",
         },
         "pcl": {
-            "available": pcl_python or any(pcl_tools.values()),
+            "available": pcl_python,
+            "cli_available": any(pcl_tools.values()),
             "python_bindings": pcl_python,
             "executables": {key: bool(value) for key, value in pcl_tools.items()},
             "role": "filtragem estatística de nuvens de pontos (bindings PCL)",
