@@ -27,13 +27,23 @@ class GeometryProcessingModulesTests(unittest.TestCase):
     def test_texture_projection_and_composition(self):
         mesh = trimesh.Trimesh(
             vertices=[[-.5, -.5, 2], [.5, -.5, 2], [0, .5, 2]],
-            faces=[[0, 1, 2]], process=False)
+            faces=[[0, 2, 1]], process=False)
         image = np.full((32, 32, 3), [20, 120, 220], dtype=np.uint8)
         K = np.array([[10, 0, 16], [0, 10, 16], [0, 0, 1]], dtype=float)
         result = texture_projection.project_texture(mesh, image, np.eye(4), K)
         self.assertEqual(result["covered_vertices"], 3)
         colored = texture_projection.composite_vertex_colors(mesh, [result])
         self.assertTrue(np.all(np.asarray(colored.visual.vertex_colors)[:, :3] == [20, 120, 220]))
+
+    def test_uv_texture_bake(self):
+        mesh = trimesh.Trimesh(vertices=[[-.5,-.5,2],[.5,-.5,2],[0,.5,2]],
+                               faces=[[0,1,2]], process=False)
+        mesh = uv_mapping.generate_uv(mesh, "planar")
+        image = np.full((32,32,3), [80,140,200], dtype=np.uint8)
+        K = np.array([[10,0,16],[0,10,16],[0,0,1]], dtype=float)
+        baked = texture_projection.bake_view_to_uv(mesh, image, np.eye(4), K, resolution=64)
+        self.assertGreater(baked["covered_texels"], 0)
+        self.assertEqual(baked["image"].size, (64,64))
 
     def test_mask_edit_operations(self):
         base = Image.new("L", (32, 32), 0)
