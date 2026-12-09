@@ -884,6 +884,127 @@ $('geometry-fusion-run')?.addEventListener('click', async () => {
   }
 });
 
+
+async function refreshGeometryToolchainStatus() {
+  const target = $('geometry-toolchain-status');
+  if (!target) return;
+  target.textContent = 'Consultando ferramentas instaladas no servidor...';
+  try {
+    const response = await api('/api/geometry/toolchain/status');
+    const tools = response.geometry || {};
+    target.replaceChildren();
+    for (const [name, info] of Object.entries(tools)) {
+      if (typeof info !== 'object' || info === null) continue;
+      const line = document.createElement('p');
+      line.textContent = name + ': ' + (info.available ? 'disponível' : 'não detectado') +
+        (info.role ? ' — ' + info.role : '');
+      target.appendChild(line);
+    }
+    const policy = document.createElement('p');
+    policy.textContent = tools.policy || 'As ferramentas opcionais não são instaladas automaticamente.';
+    target.appendChild(policy);
+  } catch (error) {
+    target.textContent = 'Não foi possível consultar as ferramentas: ' + error.message;
+  }
+}
+
+$('geometry-tools-refresh')?.addEventListener('click', refreshGeometryToolchainStatus);
+$('geometry-validate-run')?.addEventListener('click', async () => {
+  const target = $('geometry-validation-result');
+  const button = $('geometry-validate-run');
+  if (!pid || pid === 'novo') { target.textContent = 'Gere ou abra um projeto primeiro.'; return; }
+  const path = $('geometry-validation-path')?.value.trim();
+  if (!path) { target.textContent = 'Informe o caminho da malha dentro do projeto.'; return; }
+  button.disabled = true;
+  target.textContent = 'Validando topologia e métricas com Trimesh...';
+  try {
+    const response = await api('/api/geometry/validate/' + pid, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path,
+        meshlab: Boolean($('geometry-use-meshlab')?.checked),
+        cloudcompare: Boolean($('geometry-use-cloudcompare')?.checked),
+      }),
+    });
+    const result = response.result, metrics = result.metrics || {};
+    target.replaceChildren();
+    const summary = document.createElement('p');
+    summary.textContent = 'Trimesh: ' + metrics.vertices + ' vértices · ' +
+      metrics.triangles + ' triângulos · ' + metrics.connected_components +
+      ' componente(s) · ' + (metrics.watertight ? 'fechada' : 'aberta') +
+      ' · ' + (metrics.winding_consistent ? 'normais/orientação consistentes' : 'orientação inconsistente') +
+      ' · ' + (result.valid_for_physics ? 'candidata sólida para física' : 'não aprovada como sólido físico');
+    target.appendChild(summary);
+    for (const warning of result.warnings || []) {
+      const line = document.createElement('p'); line.textContent = 'Aviso: ' + warning; target.appendChild(line);
+    }
+    for (const artifact of result.artifacts || []) {
+      const line = document.createElement('p');
+      const link = document.createElement('a'); link.href = artifact.url; link.target = '_blank';
+      link.rel = 'noopener'; link.textContent = artifact.engine + ': ' + artifact.artifact_file;
+      line.appendChild(link); target.appendChild(line);
+    }
+    const report = document.createElement('p');
+    report.textContent = 'Relatório salvo em meta.json. Arquivo original preservado.';
+    target.appendChild(report);
+  } catch (error) {
+    target.textContent = 'Validação não concluída: ' + error.message;
+  } finally {
+    button.disabled = false;
+    refreshGeometryToolchainStatus();
+  }
+});
+
+$('geometry-clean-run')?.addEventListener('click', async () => {
+  const target = $('geometry-clean-result');
+  const button = $('geometry-clean-run');
+  if (!pid || pid === 'novo') { target.textContent = 'Gere ou abra um projeto primeiro.'; return; }
+  const path = $('geometry-validation-path')?.value.trim();
+  const engine = $('geometry-clean-engine')?.value || 'trimesh';
+  if (!path) { target.textContent = 'Informe o caminho da malha de origem.'; return; }
+  button.disabled = true; target.textContent = 'Executando limpeza ' + engine + '...';
+  try {
+    const response = await api('/api/geometry/clean/' + pid, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, engine, target_triangles: 180000 }),
+    });
+    const result = response.result;
+    const link = document.createElement('a'); link.href = result.url; link.target = '_blank';
+    link.rel = 'noopener'; link.textContent = 'Abrir ' + result.artifact_file;
+    target.replaceChildren(document.createTextNode('Candidato limpo gerado sem sobrescrever a origem · '), link);
+  } catch (error) {
+    target.textContent = 'Limpeza não concluída: ' + error.message;
+  } finally {
+    button.disabled = false;
+    refreshGeometryToolchainStatus();
+  }
+});
+
+$('geometry-pcl-run')?.addEventListener('click', async () => {
+  const target = $('geometry-clean-result');
+  const button = $('geometry-pcl-run');
+  if (!pid || pid === 'novo') { target.textContent = 'Gere ou abra um projeto primeiro.'; return; }
+  const path = $('geometry-pcl-path')?.value.trim();
+  if (!path) { target.textContent = 'Informe o caminho da nuvem de pontos.'; return; }
+  button.disabled = true; target.textContent = 'Filtrando outliers com StatisticalOutlierRemoval (PCL)...';
+  try {
+    const response = await api('/api/geometry/pcl-filter/' + pid, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, mean_k: 30, std_ratio: 1.5 }),
+    });
+    const result = response.result;
+    const link = document.createElement('a'); link.href = result.url; link.target = '_blank';
+    link.rel = 'noopener'; link.textContent = 'Abrir nuvem filtrada PCL';
+    target.replaceChildren(document.createTextNode(result.points_before + ' → ' +
+      result.points_after + ' pontos · '), link);
+  } catch (error) {
+    target.textContent = 'PCL não executou: ' + error.message;
+  } finally {
+    button.disabled = false;
+    refreshGeometryToolchainStatus();
+  }
+});
+
 $('multiview-generate')?.addEventListener('click', async () => {
   const files=[...($('multiview-photos')?.files || [])], target=$('multiview-result');
   if(!pid || pid==='novo'){target.textContent='Gere primeiro um projeto enviando uma foto.';return;}
