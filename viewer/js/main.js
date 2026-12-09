@@ -543,7 +543,7 @@ async function refreshIntegratedAiStatus() {
       (mapStatus.torch ? ('PyTorch ' + mapStatus.torch.torch + (mapStatus.torch.cuda ? ' · CUDA disponível' : ' · CPU')) : mapStatus.detail);
     const mapToggle = $('enable-mapanything');
     if (mapToggle) mapToggle.checked = mapStatus.enabled !== false;
-    const aliceStatus = await api('/api/alicevision/status');
+    const aliceStatus = await api('/api/meshroom/status');
     setIndicator('alicevision-check', Boolean(aliceStatus.available),
       aliceStatus.available ? 'Meshroom/AliceVision disponível' : 'Não configurado');
     $('alicevision-info').textContent = (aliceStatus.version ? aliceStatus.version + ' · ' : '') + aliceStatus.detail;
@@ -755,7 +755,7 @@ $('alicevision-generate')?.addEventListener('click', async () => {
     let completed = false;
     while (!completed) {
       await new Promise(resolve => setTimeout(resolve, 4000));
-      const job = await api('/api/alicevision/jobs/' + pid + '/' + started.job_id);
+      const job = await api('/api/meshroom/jobs/' + pid + '/' + started.job_id);
       target.textContent = (job.message || job.stage || job.status) +
         (Number.isFinite(job.progress) ? ' · ' + job.progress + '%' : '');
       if (job.status === 'completed') {
@@ -766,6 +766,16 @@ $('alicevision-generate')?.addEventListener('click', async () => {
         const metadata = document.createElement('a');
         metadata.href = job.metadata_url; metadata.target = '_blank'; metadata.rel = 'noopener';
         metadata.textContent = 'Ver relatório de fotogrametria';
+        const meshroomProject = document.createElement('a');
+        meshroomProject.href = job.meshroom_project_url || '#';
+        meshroomProject.textContent = 'Baixar projeto Meshroom (.mg)';
+        meshroomProject.download = 'photogrammetry.mg';
+        meshroomProject.style.display = job.meshroom_project_url ? '' : 'none';
+        const meshroomLog = document.createElement('a');
+        meshroomLog.href = job.meshroom_log_url || '#';
+        meshroomLog.target = '_blank'; meshroomLog.rel = 'noopener';
+        meshroomLog.textContent = 'Consultar log Meshroom';
+        meshroomLog.style.display = job.meshroom_log_url ? '' : 'none';
         const preview = document.createElement('button');
         preview.type = 'button';
         preview.textContent = 'Visualizar no palco (sem colisão)';
@@ -779,8 +789,9 @@ $('alicevision-generate')?.addEventListener('click', async () => {
         clearPreview.type = 'button';
         clearPreview.textContent = 'Remover prévia';
         clearPreview.addEventListener('click', clearMapAnythingPreview);
-        target.replaceChildren(document.createTextNode('AliceVision concluído · '), glb,
-          document.createTextNode(' · '), metadata, document.createTextNode(' · '), preview,
+        target.replaceChildren(document.createTextNode('Meshroom concluído · '), glb,
+          document.createTextNode(' · '), metadata, document.createTextNode(' · '), meshroomProject,
+          document.createTextNode(' · '), meshroomLog, document.createTextNode(' · '), preview,
           document.createTextNode(' '), clearPreview);
         const report = job.report || {};
         const detail = document.createElement('p');
@@ -791,11 +802,11 @@ $('alicevision-generate')?.addEventListener('click', async () => {
         target.appendChild(detail);
       } else if (job.status === 'failed') {
         completed = true;
-        target.textContent = 'Falha no AliceVision: ' + (job.message || 'erro não especificado');
+        target.textContent = 'Falha no Meshroom/AliceVision: ' + (job.message || 'erro não especificado');
       }
     }
   } catch (error) {
-    target.textContent = 'Falha na reconstrução AliceVision: ' + error.message;
+    target.textContent = 'Falha na reconstrução Meshroom: ' + error.message;
   } finally {
     button.disabled = false;
     refreshIntegratedAiStatus();
