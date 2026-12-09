@@ -57,10 +57,13 @@ def segment_image(image: Image.Image, prompt: str, box_threshold: float=.30,
                   text_threshold: float=.25) -> dict:
     """Detect prompt boxes with GroundingDINO and segment each box with SAM2."""
     from groundingdino.util.inference import predict
+    from groundingdino.datasets import transforms as T
     gd,predictor,device=_load_models()
     rgb=np.asarray(image.convert("RGB"))
-    bgr=cv2.cvtColor(rgb,cv2.COLOR_RGB2BGR)
-    boxes,logits,phrases=predict(model=gd,image=bgr,caption=prompt.strip().lower(),
+    transform=T.Compose([T.RandomResize([800],max_size=1333),T.ToTensor(),
+                         T.Normalize([0.485,0.456,0.406],[0.229,0.224,0.225])])
+    transformed,_=transform(rgb,None)
+    boxes,logits,phrases=predict(model=gd,image=transformed,caption=prompt.strip().lower(),
         box_threshold=float(box_threshold),text_threshold=float(text_threshold),device=device)
     h,w=rgb.shape[:2]
     if hasattr(boxes,"detach"):boxes=boxes.detach().cpu().numpy()
