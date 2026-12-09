@@ -1046,6 +1046,8 @@ def hybrid_semantic_project(pid, version):
         result = semantic.project_semantic_masks(version_dir, label, masks,
                     min_votes=int(request.form.get("min_votes", "1")))
         return jsonify(ok=True, result=result)
+    except HTTPException:
+        raise
     except (ValueError, TypeError) as exc: return jsonify(error=str(exc)), 400
     except Exception as exc:
         app.logger.exception("Projeção de máscaras semânticas falhou")
@@ -1089,6 +1091,8 @@ def hybrid_semantic_refine(pid, version):
         (target_dir / "manifest.json").write_text(
             json.dumps(refined, ensure_ascii=False, indent=2), encoding="utf-8")
         return jsonify(ok=True, result=refined)
+    except HTTPException:
+        raise
     except FileNotFoundError as exc: return jsonify(error=str(exc)), 404
     except (ValueError, TypeError) as exc: return jsonify(error=str(exc)), 400
     except Exception as exc:
