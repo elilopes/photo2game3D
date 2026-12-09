@@ -299,8 +299,10 @@ def sample_with_cloudcompare(source_path: str | Path, output_dir: str | Path,
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cloudcompare-", dir=str(out)) as tmp:
         temp_dir = Path(tmp)
+        staged_source = temp_dir / source.name
+        shutil.copy2(source, staged_source)
         completed = subprocess.run(
-            [binary, "-SILENT", "-O", str(source), "-SAMPLE_MESH", "POINTS", str(points),
+            [binary, "-SILENT", "-O", str(staged_source), "-SAMPLE_MESH", "POINTS", str(points),
              "-C_EXPORT_FMT", "PLY", "-SAVE_CLOUDS"],
             cwd=str(temp_dir), capture_output=True, text=True,
             timeout=min(max(int(timeout), 10), MAX_TOOL_TIMEOUT), check=False,
