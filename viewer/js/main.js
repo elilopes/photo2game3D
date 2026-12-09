@@ -899,7 +899,8 @@ async function refreshGeometryToolchainStatus() {
     for (const [name, info] of Object.entries(tools)) {
       if (typeof info !== 'object' || info === null) continue;
       const line = document.createElement('p');
-      line.textContent = name + ': ' + (info.available ? 'disponível' : 'não detectado') +
+      const pclCliNote = name === 'pcl' && info.cli_available ? ' (executáveis PCL detectados; bindings Python não detectados)' : '';
+      line.textContent = name + ': ' + (info.available ? 'disponível' : 'não detectado') + pclCliNote +
         (info.role ? ' — ' + info.role : '');
       target.appendChild(line);
     }
