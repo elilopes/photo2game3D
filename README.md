@@ -805,7 +805,7 @@ All endpoints require an existing project ID and accept multipart form data:
 - POST /api/processing/<project_id>/texture-project — vertex-color projection alternative; this is not a UV atlas bake.
 - POST /api/processing/<project_id>/mask — field mask; optional operation=paint|combine|dilate|erode|feather, plus mask2, mode, points, radius and value as required.
 - POST /api/processing/<project_id>/repair — field glb; optional fill_holes=true|false.
-- POST /api/processing/<project_id>/optimize — field glb; optional target_faces.
+- POST /api/processing/<project_id>/optimize — field glb; mode=decimate (optional target_faces) or mode=voxel_remesh (optional pitch).
 - POST /api/processing/<project_id>/validate-glb — field glb; optional strict=true|false; returns HTTP 422 when validation fails.
 - Semantic face-mask APIs remain under /api/hybrid/segmentation/...
 
@@ -843,7 +843,7 @@ Todos os endpoints exigem um ID de projeto existente e recebem dados multipart:
 - POST /api/processing/<project_id>/texture-project — alternativa de projeção por cores de vértices; não é bake de atlas UV.
 - POST /api/processing/<project_id>/mask — campo mask; opcional operation=paint|combine|dilate|erode|feather, além de mask2, mode, points, radius e value, conforme a operação.
 - POST /api/processing/<project_id>/repair — campo glb; opcional fill_holes=true|false.
-- POST /api/processing/<project_id>/optimize — campo glb; opcional target_faces.
+- POST /api/processing/<project_id>/optimize — campo glb; mode=decimate (target_faces opcional) ou mode=voxel_remesh (pitch opcional).
 - POST /api/processing/<project_id>/validate-glb — campo glb; opcional strict=true|false; retorna HTTP 422 quando a validação falha.
 - As APIs de segmentação semântica por faces continuam em /api/hybrid/segmentation/...
 
