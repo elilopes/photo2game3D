@@ -390,3 +390,29 @@ Os motores InstantMesh, Hunyuan3D-2.1, TRELLIS.2-4B, Lyra 2.0 e VGGT-1B exibem o
 As configurações são independentes: desativar um motor não desativa seu concorrente. Se todos os motores de uma categoria forem desativados, o pipeline segue com os fallbacks já existentes (billboard/proxy procedural). As alterações passam a valer nas próximas reconstruções; uma geração que já está em andamento não é interrompida.
 
 A API `GET /api/models/settings` consulta as escolhas e `POST /api/models/settings` salva um objeto `{"settings":{"triposr":true,"instantmesh":false}}`. Antes de qualquer configuração ser salva pelo modal, as antigas variáveis `PHOTO2GAME_ENABLE_...` continuam sendo respeitadas. Depois que o usuário salva suas escolhas, elas passam a prevalecer.
+
+
+## Processamento geométrico opcional com Open3D
+
+O Open3D é uma dependência opcional e não é instalado junto com o ambiente principal. Ele complementa o pipeline existente com limpeza topológica, cálculo de normais e simplificação de malhas para gerar um proxy geométrico separado, destinado a colisões e processamento posterior.
+
+Instale-o no ambiente Python compatível com sua instalação:
+
+```bash
+pip install open3d
+```
+
+O GLB visual original nunca é sobrescrito: o resultado é gravado em `projects/<id>/geometry/open3d/collider_simplificado.glb`, sem texturas/UVs, pois seu uso é geométrico. A malha visual texturizada continua sendo a fonte de renderização.
+
+Verifique a disponibilidade em `GET /api/status` (campo `geometry.open3d`) ou `GET /api/dependencies`. Para gerar o proxy de um projeto existente:
+
+```http
+POST /api/geometry/process/<project_id>
+Content-Type: application/json
+
+{"path":"cenario.glb","target_triangles":50000}
+```
+
+O campo `path` deve apontar para um arquivo de malha dentro da pasta do próprio projeto. `target_triangles` aceita valores entre 100 e 500000. A resposta informa a quantidade de faces, dimensões, caminho do artefato e uso pretendido. O endpoint rejeita caminhos fora do projeto e formatos não suportados.
+
+**Limite desta etapa:** simplificação e limpeza não reconstroem superfícies ausentes nem recuperam a geometria oculta na fotografia. Fusão TSDF/ICP exige imagens de múltiplas vistas, poses e calibração consistentes; por isso não é executada sobre uma foto única nem é simulada com dados inventados.
