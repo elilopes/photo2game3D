@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: "20"
       - name: Install geometry test dependencies
-        run: python -m pip install numpy trimesh
+        run: python -m pip install numpy scipy trimesh
       - name: Compile Python modules
         run: python -m py_compile geometry_toolchain.py rapier_colliders.py hybrid_asset_pipeline.py vlm_evaluation.py open3d_fusion.py server.py ai_model_settings.py image_to_3d.py model_manager.py model_comparator.py reconstruction_pipeline.py world_models.py open3d_geometry.py mapanything_adapter.py mapanything_worker.py alicevision_adapter.py alicevision_worker.py
       - name: Run optional integration safety tests
