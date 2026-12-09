@@ -56,6 +56,54 @@ class VLMProviderTests(unittest.TestCase):
         self.assertEqual(len(accepted), 2)
         self.assertEqual(accepted[0]["factor"], 1.1)
 
+    def test_component_inventory_and_targeted_refinement_only_change_selected_node(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.glb"
+            target = Path(tmp) / "target.glb"
+            scene = trimesh.Scene()
+            first = trimesh.creation.box(extents=(1, 1, 1))
+            first.visual.face_colors = [180, 80, 40, 255]
+            first.visual.material = trimesh.visual.material.PBRMaterial(name="wood")
+            second = trimesh.creation.box(extents=(2, 1, 1))
+            second.visual.face_colors = [40, 100, 180, 255]
+            second.visual.material = trimesh.visual.material.PBRMaterial(name="stone")
+            scene.add_geometry(first, node_name="front_door", geom_name="door_mesh")
+            scene.add_geometry(second, node_name="stone_wall", geom_name="wall_mesh",
+                               transform=trimesh.transformations.translation_matrix([4, 0, 0]))
+            scene.export(source)
+            inventory = vlm.component_inventory(source)
+            self.assertEqual({x["target_node"] for x in inventory}, {"front_door", "stone_wall"})
+            door = next(x for x in inventory if x["target_node"] == "front_door")
+            wall_before = next(x for x in inventory if x["target_node"] == "stone_wall")
+            result = vlm.apply_semantic_operations(source, target, [{
+                "operation": "scale_component", "axis": "x", "factor": 1.1,
+                "component_id": door["component_id"], "target_node": door["target_node"],
+                "target_geometry": door["target_geometry"], "reason": "widen door"
+            }], inventory)
+            self.assertEqual(result["components_modified"], [door["component_id"]])
+            after = vlm.component_inventory(target)
+            wall_after = next(x for x in after if x["target_node"] == "stone_wall")
+            door_after = next(x for x in after if x["target_node"] == "front_door")
+            self.assertEqual(wall_before["bounds_min"], wall_after["bounds_min"])
+            self.assertEqual(wall_before["bounds_max"], wall_after["bounds_max"])
+            self.assertNotEqual(door["dimensions"], door_after["dimensions"])
+            self.assertEqual(source.read_bytes(), Path(source).read_bytes())
+            loaded = trimesh.load(target, force="scene", process=False)
+            self.assertEqual(loaded.geometry["door_mesh"].visual.material.name, "wood")
+            self.assertEqual(loaded.geometry["wall_mesh"].visual.material.name, "stone")
+
+    def test_semantic_refinement_rejects_unknown_component(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.glb"
+            target = Path(tmp) / "target.glb"
+            trimesh.creation.box().export(source)
+            inventory = vlm.component_inventory(source)
+            with self.assertRaises(ValueError):
+                vlm.apply_semantic_operations(source, target, [{
+                    "operation": "translate_component", "axis": "x", "amount": 0.1,
+                    "component_id": "node:not-real", "target_node": "not-real"
+                }], inventory)
+
     def test_parse_requires_complete_scores(self):
         answer = {"scores": {key: 80 for key in vlm.SCORE_KEYS}, "issues": [], "corrections": []}
         parsed = vlm.parse_answer(json.dumps(answer))
