@@ -1150,6 +1150,57 @@ $("hybrid-review")?.addEventListener("click", async()=>{
  if(r.rendering.error)target.append(document.createTextNode(" · "+r.rendering.error));if(r.visual_critic.error)target.append(document.createTextNode(" · "+r.visual_critic.error));
  }catch(e){target.textContent="Avaliação falhou: "+e.message;}finally{button.disabled=false;}
 });
+const semanticViews = ["front","back","left","right","top","front_three_quarter"];
+$("semantic-build-views")?.addEventListener("click", async () => {
+ const target=$("semantic-views-result"),version=$("hybrid-version")?.value.trim();
+ if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe a versão híbrida.";return;}
+ const button=$("semantic-build-views");button.disabled=true;target.textContent="Calculando seis mapas de IDs de triângulos e profundidade...";
+ try{
+  const r=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/views",{method:"POST"})).result;
+  target.replaceChildren(document.createTextNode("Faces indexadas: "+r.face_count+" · resolução "+r.resolution+" × "+r.resolution+" · "));
+  for(const view of semanticViews){const a=document.createElement("a");a.href=r.maps[view];a.target="_blank";a.rel="noopener";a.textContent=view+"_face_ids.png";target.append(a,document.createTextNode(" · "));}
+  target.append(document.createTextNode(r.instruction));
+ }catch(e){target.textContent="Falha ao gerar mapas: "+e.message;}
+ finally{button.disabled=false;}
+});
+$("semantic-project-masks")?.addEventListener("click",async()=>{
+ const target=$("semantic-project-result"),version=$("hybrid-version")?.value.trim();
+ if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe a versão híbrida.";return;}
+ const fd=new FormData();fd.append("label",$("semantic-label").value.trim());fd.append("min_votes",$("semantic-min-votes").value);
+ for(const view of semanticViews){const file=$("semantic-mask-"+view)?.files?.[0];if(!file){target.textContent="Selecione a máscara PNG da vista "+view+".";return;}fd.append("mask_"+view,file,file.name);}
+ const button=$("semantic-project-masks");button.disabled=true;target.textContent="Projetando máscaras sobre os IDs de faces e combinando evidências...";
+ try{
+  const r=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/project",{method:"POST",body:fd})).result;
+  const select=$("semantic-region-select");select.replaceChildren();
+  for(const region of r.regions){const option=document.createElement("option");option.value=region.region_id;option.textContent=region.region_id+" · "+region.label+" · "+region.face_count+" faces · "+region.node;select.append(option);}
+  if(!r.regions.length){const option=document.createElement("option");option.value="";option.textContent="Nenhuma região conectada encontrada";select.append(option);}
+  target.textContent="Faces selecionadas: "+r.selected_face_ids.length+" · regiões conectadas: "+r.regions.length+" · câmeras: "+Object.keys(r.camera_evidence).length+" · "+r.note;
+  window.semanticSurfaceRegions=r;
+ }catch(e){target.textContent="Projeção falhou: "+e.message;}
+ finally{button.disabled=false;}
+});
+$("semantic-operation")?.addEventListener("change",()=>{
+ const op=$("semantic-operation").value,input=$("semantic-value");
+ if(op==="scale"){input.min="0.8";input.max="1.2";input.step="0.01";input.value="1.05";}
+ else if(op==="translate"){input.min="-0.25";input.max="0.25";input.step="0.01";input.value="0.05";}
+ else{input.min="-15";input.max="15";input.step="0.5";input.value="5";}
+});
+$("semantic-refine")?.addEventListener("click",async()=>{
+ const target=$("semantic-refine-result"),version=$("hybrid-version")?.value.trim(),regionId=$("semantic-region-select")?.value;
+ if(!pid||pid==="novo"||!version||!regionId){target.textContent="Gere as máscaras e selecione uma região semântica.";return;}
+ const kind=$("semantic-operation").value,value=Number($("semantic-value").value);
+ const operation={operation:kind,axis:$("semantic-axis").value};
+ if(kind==="scale")operation.factor=value;else if(kind==="translate")operation.amount=value;else operation.angle_degrees=value;
+ const button=$("semantic-refine");button.disabled=true;target.textContent="Aplicando edição local com suavização de borda e preservação de atributos...";
+ try{
+  const r=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/refine",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   region_id:regionId,operation,falloff_rings:Number($("semantic-falloff").value)})})).result;
+  $("hybrid-version").value=r.version;window.hybridLastReview=null;
+  target.textContent="Nova versão "+r.version+" criada · região "+r.semantic_region.label+" · faces editadas "+r.semantic_refinement.faces_modified+
+   " · vértices no falloff "+r.semantic_refinement.vertices_in_falloff+". "+r.semantic_refinement.continuity+" Execute novamente a avaliação visual.";
+ }catch(e){target.textContent="Edição localizada falhou: "+e.message;}
+ finally{button.disabled=false;}
+});
 $("hybrid-refine")?.addEventListener("click",async()=>{
  const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim(); if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}
  try{
