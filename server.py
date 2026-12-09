@@ -600,6 +600,10 @@ def decompose_project_rapier_colliders(pid):
         result = rapier_colliders.generate(source, folder / "geometry" / "rapier",
             max_hulls=data.get("max_hulls", 32), threshold=data.get("threshold", 0.05))
         result["source_path"] = relative_path
+        candidate_path = folder / "geometry" / "rapier" / result["artifact_file"]
+        candidate_data = json.loads(candidate_path.read_text(encoding="utf-8"))
+        candidate_data["source_path"] = relative_path
+        candidate_path.write_text(json.dumps(candidate_data, ensure_ascii=False, indent=2), encoding="utf-8")
         result["url"] = f"/projects/{pid}/geometry/rapier/{result['artifact_file']}"
         result["preview_url"] = f"/projects/{pid}/geometry/rapier/{result['preview_file']}"
         meta_path = folder / "meta.json"
@@ -632,7 +636,7 @@ def approve_project_rapier_geometry(pid):
         if not candidate_path.is_file():
             raise FileNotFoundError("Gere a decomposição convexa antes de aprovar.")
         candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
-        if candidate.get("source_file") != source.name or not candidate.get("parts"):
+        if candidate.get("source_file") != source.name or candidate.get("source_path") != source_path or not candidate.get("parts"):
             raise ValueError("O candidato de colisão não corresponde à malha selecionada.")
         manifest = {"approved": True, "source_path": source_path,
             "model_url": f"/projects/{pid}/{source_path}",
