@@ -190,10 +190,15 @@ def clean_with_trimesh(source_path: str | Path, output_dir: str | Path,
     if not len(mesh.faces):
         raise RuntimeError("A limpeza Trimesh removeu todas as faces.")
     triangles_before_decimation = int(len(mesh.faces))
+    decimation = "not_required"
     if triangles_before_decimation > target_triangles:
-        simplified = mesh.simplify_quadric_decimation(face_count=target_triangles)
-        if len(simplified.faces):
-            mesh = simplified
+        try:
+            simplified = mesh.simplify_quadric_decimation(face_count=target_triangles)
+            if len(simplified.faces):
+                mesh = simplified
+                decimation = "applied"
+        except (ImportError, ModuleNotFoundError):
+            decimation = "skipped_fast_simplification_not_installed"
     out = Path(output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     target = out / "malha_limpa_trimesh.glb"
@@ -207,6 +212,7 @@ def clean_with_trimesh(source_path: str | Path, output_dir: str | Path,
         "before": before,
         "after": _mesh_metrics(mesh),
         "triangles_before_decimation": triangles_before_decimation,
+        "decimation": decimation,
         "textured": False,
     }
 
