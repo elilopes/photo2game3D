@@ -1208,6 +1208,56 @@ def hybrid_refine(pid, version):
         app.logger.exception("Refinamento híbrido falhou")
         return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
 
+
+@app.get("/api/hybrid/segmentation/status")
+def hybrid_semantic_ai_status():
+    try:
+        import grounding_sam2
+        return jsonify(ok=True, result=grounding_sam2.status())
+    except Exception as exc:
+        return jsonify(ok=True, result={"available":False,"error":str(exc)})
+
+
+@app.post("/api/hybrid/segmentation/<pid>/<version>/text-prompt")
+def hybrid_semantic_text_prompt(pid, version):
+    """Run GroundingDINO detection and SAM2 masks on six viewer-rendered, camera-aligned views."""
+    if not re.fullmatch(r"v[0-9]{13}", version): abort(400, "Versão inválida.")
+    version_dir=project_dir(pid)/"hybrid"/version
+    manifest=version_dir/"segmentation"/"face_id_manifest.json"
+    if not manifest.is_file(): abort(409,"Gere primeiro os mapas de IDs das seis câmeras.")
+    prompt=(request.form.get("prompt") or "").strip()
+    if not prompt or len(prompt)>160: abort(400,"Informe um comando de texto com até 160 caracteres.")
+    try:
+        import grounding_sam2
+        import semantic_surface_segmentation as semantic
+        ai_status=grounding_sam2.status()
+        if not ai_status["available"]:
+            return jsonify(error="GroundingDINO + SAM2 não configurados.",details=ai_status),503
+        images={}
+        expected=int(json.loads(manifest.read_text(encoding="utf-8"))["resolution"])
+        for view in semantic.VIEWS:
+            upload=request.files.get("image_"+view)
+            if upload is None:abort(400,"Imagem ausente para a vista "+view)
+            upload.stream.seek(0,os.SEEK_END);size=upload.stream.tell();upload.stream.seek(0)
+            if size>16*1024*1024:abort(413,"Imagem excede 16 MB: "+view)
+            with Image.open(upload.stream) as source:
+                if source.format!="PNG" or source.size!=(expected,expected):
+                    abort(400,f"A vista {view} deve ser PNG {expected}x{expected}, alinhada aos mapas de faces.")
+                images[view]=source.convert("RGB").copy()
+        mask_dir=version_dir/"segmentation"/"masks"
+        paths,reports=grounding_sam2.segment_six_views(images,prompt,mask_dir)
+        result=semantic.project_semantic_masks(version_dir,request.form.get("label",prompt),paths,
+                                                int(request.form.get("min_votes","1")))
+        return jsonify(ok=True,result={"regions":result["regions"],"semantic_label":result["semantic_label"],
+                                       "detections":reports,"mask_views":result["mask_views"],
+                                       "note":result["note"]})
+    except HTTPException:raise
+    except (ValueError,TypeError,RuntimeError) as exc:return jsonify(error=str(exc)),400
+    except Exception as exc:
+        app.logger.exception("GroundingDINO + SAM2 text selection failed")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"),500
+
+
 @app.post("/api/hybrid/segmentation/<pid>/<version>/views")
 def hybrid_semantic_views(pid, version):
     """Create six camera-aligned triangle-ID/depth maps for semantic mask projection."""
