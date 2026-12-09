@@ -1212,6 +1212,8 @@ function maskHit(event) {
   scene.traverse(o=>{if(o.isMesh&&!o.userData.maskOverlay&&o.visible&&o.geometry?.attributes?.position)targets.push(o);});
   return maskRaycaster.intersectObjects(targets,false)[0]||null;
 }
+renderer.domElement.addEventListener("pointerup",()=>{if(maskEditorEnabled)orbit.enabled=true;});
+renderer.domElement.addEventListener("pointercancel",()=>{if(maskEditorEnabled)orbit.enabled=true;});
 renderer.domElement.addEventListener("pointermove",event=>{
   if(!maskEditorEnabled||!maskActive||!(event.buttons&1))return;
   const mode=$("mask-edit-mode")?.value||"select";if(mode==="select")return;
@@ -1231,6 +1233,7 @@ renderer.domElement.addEventListener("pointermove",event=>{
 });
 renderer.domElement.addEventListener("pointerdown",event=>{
   if(!maskEditorEnabled||!maskActive||event.button!==0)return;
+  orbit.enabled=false;
   const mode=$("mask-edit-mode")?.value||"select";
   const radius=mode==="select"?0:Number($("mask-brush-size")?.value||24);
   const step=radius?Math.max(5,Math.round(radius/3)):1;
