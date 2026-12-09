@@ -280,9 +280,18 @@ async function openProject(id) {
     if (meta?.house) next.objects = next.objects.filter(o => o.type !== 'house' && o.type !== 'rowhouse');
   }
   setProject(next, id);
+  let hybridVisualLoaded = false;
+  try {
+    const approvedHybrid = await api('/api/hybrid/approved/' + id);
+    if (approvedHybrid.approved && approvedHybrid.model_url) {
+      const gltf = await gltfLoader.loadAsync(approvedHybrid.model_url);
+      stage.setExternal(gltf.scene);
+      hybridVisualLoaded = true;
+    }
+  } catch (error) { console.warn('Malha híbrida aprovada não carregada:', error); }
   const approvedGeometryLoaded = await loadApprovedRapierGeometry(id).catch(error => { console.warn('Geometria Rapier aprovada não carregada:', error); return false; });
   replaceUrl(id);
-  setStatus(`Projeto ${id} aberto · ${S.objects.length} objetos` + (approvedGeometryLoaded ? ' · geometria Rapier aprovada ativa' : ''));
+  setStatus(`Projeto ${id} aberto · ${S.objects.length} objetos` + (hybridVisualLoaded ? ' · malha híbrida visual aprovada ativa' : '') + (approvedGeometryLoaded ? ' · geometria Rapier aprovada ativa' : ''));
 }
 
 // GLB que já existe (teste secundário): não é uma foto, então não há relevo nem chão procedural.
@@ -1072,6 +1081,24 @@ $('geometry-pcl-run')?.addEventListener('click', async () => {
   }
 });
 
+async function refreshHybridVlmConfig(){
+ const target=$("hybrid-vlm-status");if(!target)return;
+ if(!pid||pid==="novo"){target.textContent="Abra um projeto para configurar";return;}
+ try{const r=await api("/api/hybrid/vlm/providers/"+pid);$("hybrid-vlm-provider").value=r.selected;$("hybrid-vlm-mode").value=r.mode;
+ $("hybrid-vlm-endpoint").value=r.config.endpoint||"";$("hybrid-vlm-model").value=r.config.model||"";$("hybrid-vlm-local-path").value=r.config.local_model_path||"";
+ target.textContent="Provedores: "+r.providers.length+" · Selecionado: "+(r.providers.find(x=>x.id===r.selected)?.label||r.selected);
+ $("hybrid-vlm-config-result").textContent=r.secret_policy;
+ }catch(e){target.textContent="Registro VLM indisponível: "+e.message;}
+}
+$("hybrid-vlm-save")?.addEventListener("click",async()=>{
+ const target=$("hybrid-vlm-config-result"),button=$("hybrid-vlm-save");if(!pid||pid==="novo"){target.textContent="Abra um projeto primeiro.";return;}
+ button.disabled=true;target.textContent="Salvando configuração...";
+ try{const r=await api("/api/hybrid/vlm/config/"+pid,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+ provider_id:$("hybrid-vlm-provider").value,mode:$("hybrid-vlm-mode").value,endpoint:$("hybrid-vlm-endpoint").value,
+ model:$("hybrid-vlm-model").value,local_model_path:$("hybrid-vlm-local-path").value})});
+ target.textContent="Configuração salva. Chaves permanecem somente no ambiente do servidor.";refreshHybridVlmConfig();refreshHybridStatus();
+ }catch(e){target.textContent="Falha ao salvar: "+e.message;}finally{button.disabled=false;}
+});
 async function refreshHybridStatus() {
  const target=$("hybrid-status"); if(!target) return;
  try { const s=await api("/api/hybrid/status"); target.textContent="Procedural: disponível · Renderer: "+(s.multi_view_renderer?"disponível":"não instalado")+" · Crítica VLM: "+(s.visual_critic?"configurada":"não configurada"); }
@@ -1089,15 +1116,28 @@ $("hybrid-generate")?.addEventListener("click", async () => {
 });
 $("hybrid-review")?.addEventListener("click", async()=>{
  const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim(),button=$("hybrid-review"); if(!pid||pid==="novo"||!version){target.textContent="Abra um projeto e informe uma versão.";return;} button.disabled=true;target.textContent="Renderizando e avaliando...";
- try{const r=(await api("/api/hybrid/review/"+pid+"/"+version,{method:"POST"})).result; target.textContent="Geometria: "+(r.geometry.valid?"válida":"inválida")+" · Vistas: "+(r.rendering.available?"geradas":"indisponíveis")+" · Crítica: "+r.visual_critic.status+(r.visual_critic.scores?" · geral "+r.visual_critic.scores.overall+"/100":"")+" · Elegível: "+r.approval_ready;
- for(const name of r.rendering.views||[]){const a=document.createElement("a");a.href="/projects/"+pid+"/hybrid/"+version+"/views/"+name;a.target="_blank";a.rel="noopener";a.textContent=name;target.append(" · ",a);} if(r.rendering.error)target.append(document.createTextNode(" · "+r.rendering.error));if(r.visual_critic.error)target.append(document.createTextNode(" · "+r.visual_critic.error));
+ try{
+ const fd=new FormData(); const reference=$("hybrid-reference")?.files?.[0]; if(reference)fd.append("reference",reference,reference.name);
+ const r=(await api("/api/hybrid/review/"+pid+"/"+version,{method:"POST",body:fd})).result;
+ window.hybridLastReview=r;
+ const scores=r.visual_critic.scores;
+ target.textContent="Modo: "+r.mode+" · Geometria: "+(r.geometry.valid?"válida":"inválida")+" ("+(r.geometry.score??"n/d")+") · Vistas: "+(r.rendering.available?"6 geradas":"indisponíveis")+" · VLM: "+r.visual_critic.status+(scores?" · geral "+scores.overall+"/100":"")+" · Elegível: "+r.approval_ready;
+ if(r.visual_critic.corrections?.length){$("hybrid-operations").value=JSON.stringify(r.visual_critic.corrections,null,2);}
+ if(r.visual_critic.issues?.length){target.append(document.createTextNode(" · Problemas: "+r.visual_critic.issues.map(x=>x.description||x.issue).join("; ")));}
+ for(const name of r.rendering.views||[]){const a=document.createElement("a");a.href="/projects/"+pid+"/hybrid/"+version+"/views/"+name;a.target="_blank";a.rel="noopener";a.textContent=name;target.append(" · ",a);}
+ if(r.rendering.error)target.append(document.createTextNode(" · "+r.rendering.error));if(r.visual_critic.error)target.append(document.createTextNode(" · "+r.visual_critic.error));
  }catch(e){target.textContent="Avaliação falhou: "+e.message;}finally{button.disabled=false;}
 });
 $("hybrid-refine")?.addEventListener("click",async()=>{
  const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim(); if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}
- try{const r=(await api("/api/hybrid/refine/"+pid+"/"+version,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({notes:$("hybrid-corrections").value,parameters:JSON.parse($("hybrid-parameters").value||"{}")})})).result;$("hybrid-version").value=r.version;target.textContent="Nova versão "+r.version+" criada; a anterior foi preservada. Execute novamente a avaliação.";}catch(e){target.textContent="Refinamento falhou: "+e.message;}
+ try{
+ const raw=$("hybrid-operations").value.trim(); const operations=raw?JSON.parse(raw):(window.hybridLastReview?.visual_critic?.corrections||[]);
+ if(!Array.isArray(operations)||!operations.length)throw new Error("A crítica não forneceu operações seguras. Edite o JSON com pelo menos uma operação permitida.");
+ const r=(await api("/api/hybrid/refine/"+pid+"/"+version,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({notes:$("hybrid-corrections").value,operations})})).result;
+ $("hybrid-version").value=r.version;window.hybridLastReview=null;target.textContent="Nova versão "+r.version+" criada com "+r.refinement.operations_applied.length+" operação(ões). A anterior foi preservada; renderize e avalie novamente.";
+ }catch(e){target.textContent="Refinamento falhou: "+e.message;}
 });
-$("hybrid-approve")?.addEventListener("click",async()=>{const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim();if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}try{const r=await api("/api/hybrid/approve/"+pid+"/"+version,{method:"POST"});target.textContent=r.note;}catch(e){target.textContent="Aprovação recusada: "+e.message;}});
+$("hybrid-approve")?.addEventListener("click",async()=>{const target=$("hybrid-review-result"),version=$("hybrid-version").value.trim();if(!pid||pid==="novo"||!version){target.textContent="Informe uma versão.";return;}try{const r=await api("/api/hybrid/approve/"+pid+"/"+version,{method:"POST"});target.textContent=r.note+" · GLB publicado: "+r.approved_visual_url;const colliderPath=$("rapier-collider-path");if(colliderPath)colliderPath.value="hybrid/approved_visual.glb";}catch(e){target.textContent="Aprovação recusada: "+e.message;}});
 refreshHybridStatus();
 $('multiview-generate')?.addEventListener('click', async () => {
   const files=[...($('multiview-photos')?.files || [])], target=$('multiview-result');
