@@ -13,6 +13,11 @@ on:
       - ".github/workflows/open3d-fusion-tests.yml"
   pull_request:
     paths:
+      - "README.md"
+      - "viewer/js/main.js"
+      - "viewer/index.html"
+      - "tests/test_geometry_toolchain.py"
+      - "geometry_toolchain.py"
       - "open3d_fusion.py"
       - "open3d_geometry.py"
       - "server.py"
