@@ -78,6 +78,18 @@ function apply(next, live = false) {
 // Troca de projeto: monta tudo, zera o histórico e posiciona o personagem.
 function setProject(next, id) {
   clearMapAnythingPreview();
+  // Never allow undo/redo to restore objects or texture canvases from a previous project.
+  if (typeof maskOverlays !== "undefined") {
+    for (const [mesh, overlay] of maskOverlays) { scene.remove(overlay); overlay.geometry.dispose(); }
+    maskOverlays.clear(); maskSelection.clear();
+    for (const [mesh, layer] of textureLayers) {
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      materials.forEach((mat, index) => { if (mat) { mat.map = layer.originalMaps[index] ?? null; mat.needsUpdate = true; } });
+      layer.texture.dispose();
+    }
+    textureLayers.clear(); maskUndoStack.length = 0; maskRedoStack.length = 0;
+    updateMaskHistoryButtons();
+  }
   completedMapAnythingJobId = null;
   completedAliceVisionJobId = null;
   pid = id;
