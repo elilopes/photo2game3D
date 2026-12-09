@@ -1331,6 +1331,11 @@ $("mask-text-select")?.addEventListener("click",async()=>{
   if(!prompt){target.textContent="Digite a parte que deseja selecionar.";return;}
   const button=$("mask-text-select");button.disabled=true;
   try{
+    target.textContent="Preparando câmeras de referência...";
+    if(!semanticCameraViews){
+      const views=(await api("/api/hybrid/segmentation/"+pid+"/"+version+"/views",{method:"POST"})).result;
+      semanticCameraViews=views.views;
+    }
     target.textContent="Capturando seis vistas e executando GroundingDINO + SAM2...";
     const images=await captureSemanticViews(),fd=new FormData();
     fd.append("prompt",prompt);fd.append("label",prompt);fd.append("min_votes","1");
