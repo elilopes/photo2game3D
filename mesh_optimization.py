@@ -17,7 +17,10 @@ def simplify_mesh(mesh: trimesh.Trimesh, target_faces: int) -> tuple[trimesh.Tri
 def voxel_remesh(mesh: trimesh.Trimesh, pitch: float) -> tuple[trimesh.Trimesh,dict]:
     if not np.isfinite(pitch) or pitch<=0: raise ValueError("pitch must be positive.")
     vox=mesh.voxelized(pitch=pitch).fill()
-    out=vox.marching_cubes
+    try:
+        out=vox.marching_cubes
+    except ImportError as exc:
+        raise RuntimeError("Voxel remeshing requires scikit-image: pip install scikit-image") from exc
     if out is None or not len(out.faces): raise RuntimeError("Voxel remesh produced no surface.")
     return out,{"pitch":float(pitch),"input_faces":len(mesh.faces),"output_faces":len(out.faces),
                 "method":"voxel_fill_marching_cubes",
