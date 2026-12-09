@@ -88,6 +88,10 @@ def validate_operations(ops):
   clean.append(op)
  return clean
 
+def _face_islands(mesh):
+ groups=trimesh.graph.connected_components(mesh.face_adjacency,nodes=np.arange(len(mesh.faces)),min_len=1)
+ return sorted((np.asarray(group,dtype=np.int64) for group in groups),key=lambda group:int(group.min()) if len(group) else -1)
+
 def component_inventory(glb_path):
  scene=trimesh.load(str(glb_path),force="scene",process=False)
  if not isinstance(scene,trimesh.Scene): scene=trimesh.Scene(scene)
@@ -96,18 +100,22 @@ def component_inventory(glb_path):
   transform,geometry_name=scene.graph.get(node)
   mesh=scene.geometry[geometry_name]
   if not isinstance(mesh,trimesh.Trimesh) or not len(mesh.faces): continue
-  vertices=trimesh.transform_points(np.asarray(mesh.vertices),transform)
-  bounds=np.array([vertices.min(axis=0),vertices.max(axis=0)])
-  component_id="node:"+str(node)
-  inventory.append({"component_id":component_id,"target_node":str(node),"target_geometry":str(geometry_name),
-   "bounds_min":[round(float(x),6) for x in bounds[0]],"bounds_max":[round(float(x),6) for x in bounds[1]],
-   "center":[round(float(x),6) for x in vertices.mean(axis=0)],
-   "dimensions":[round(float(x),6) for x in bounds[1]-bounds[0]],
-   "vertices":int(len(mesh.vertices)),"faces":int(len(mesh.faces)),
-   "watertight":bool(mesh.is_watertight),"addressable":"scene_node",
-   "visual_kind":type(mesh.visual).__name__,
-   "has_uv":bool(getattr(mesh.visual,"uv",None) is not None),
-   "material_name":getattr(getattr(mesh.visual,"material",None),"name",None)})
+  islands=_face_islands(mesh)
+  for island_index,face_ids in enumerate(islands):
+   part=mesh.submesh([face_ids],append=True,repair=False) if len(islands)>1 else mesh
+   vertices=trimesh.transform_points(np.asarray(part.vertices),transform)
+   bounds=np.array([vertices.min(axis=0),vertices.max(axis=0)])
+   component_id=("node:"+str(node)) if len(islands)==1 else ("node:"+str(node)+"#island:"+str(island_index))
+   inventory.append({"component_id":component_id,"target_node":str(node),"target_geometry":str(geometry_name),
+    "component_index":island_index if len(islands)>1 else None,"component_count":len(islands),
+    "bounds_min":[round(float(x),6) for x in bounds[0]],"bounds_max":[round(float(x),6) for x in bounds[1]],
+    "center":[round(float(x),6) for x in vertices.mean(axis=0)],
+    "dimensions":[round(float(x),6) for x in bounds[1]-bounds[0]],
+    "vertices":int(len(part.vertices)),"faces":int(len(part.faces)),
+    "watertight":bool(part.is_watertight),"addressable":"connected_face_island" if len(islands)>1 else "scene_node",
+    "visual_kind":type(part.visual).__name__,
+    "has_uv":bool(getattr(part.visual,"uv",None) is not None),
+    "material_name":getattr(getattr(part.visual,"material",None),"name",None)})
  return inventory
 
 def apply_semantic_operations(source_glb,target_glb,operations,inventory):
@@ -127,6 +135,28 @@ def apply_semantic_operations(source_glb,target_glb,operations,inventory):
   if node not in scene.graph.nodes_geometry: raise ValueError("Nó alvo não existe no GLB.")
   transform,geometry_name=scene.graph.get(node)
   if geometry_name!=item["target_geometry"]: raise ValueError("A geometria do nó mudou desde a avaliação.")
+  target_node=node; target_geometry=geometry_name
+  if item.get("component_index") is not None:
+   mesh=scene.geometry[geometry_name]
+   islands=_face_islands(mesh); index=int(item["component_index"])
+   if index<0 or index>=len(islands) or len(islands)!=int(item["component_count"]):
+    raise ValueError("A segmentação de ilhas conectadas mudou desde a avaliação.")
+   selected_faces=islands[index]
+   remaining_faces=np.setdiff1d(np.arange(len(mesh.faces)),selected_faces,assume_unique=True)
+   if not len(remaining_faces): raise ValueError("A ilha selecionada ocupa toda a malha; use a operação no nó.")
+   selected_mesh=mesh.submesh([selected_faces],append=True,repair=False)
+   remaining_mesh=mesh.submesh([remaining_faces],append=True,repair=False)
+   token=re.sub(r"[^A-Za-z0-9_]+","_",node)[:48]
+   target_geometry=f"{geometry_name}__remainder__{token}__{index}"
+   while target_geometry in scene.geometry: target_geometry+="_"
+   scene.geometry[target_geometry]=remaining_mesh
+   scene.graph.update(frame_to=node,matrix=transform,geometry=target_geometry)
+   target_geometry=f"{geometry_name}__island__{token}__{index}"
+   while target_geometry in scene.geometry: target_geometry+="_"
+   target_node=f"{node}__semantic_island_{index}"
+   while target_node in scene.graph.nodes: target_node+="_"
+   scene.add_geometry(selected_mesh,node_name=target_node,geom_name=target_geometry,transform=transform)
+  transform,geometry_name=scene.graph.get(target_node)
   center=np.asarray(item["center"],dtype=float)
   axes={"x":[0],"y":[1],"z":[2],"all":[0,1,2]}[op["axis"]]
   matrix=np.eye(4)
@@ -142,12 +172,14 @@ def apply_semantic_operations(source_glb,target_glb,operations,inventory):
    if np.linalg.norm(axis_vector)==0: raise ValueError("Eixo de rotação inválido.")
    matrix[:3,:3]=trimesh.transformations.rotation_matrix(np.deg2rad(op["angle_degrees"]),axis_vector)[:3,:3]
   matrix[:3,3]+=center-matrix[:3,:3]@center
-  scene.graph.update(frame_to=node,matrix=matrix@transform)
-  applied.append({**op,"geometry":geometry_name,"scope":"single_scene_node"})
+  scene.graph.update(frame_to=target_node,matrix=matrix@transform)
+  applied.append({**op,"geometry":geometry_name,"result_node":target_node,
+   "scope":"connected_face_island" if item.get("component_index") is not None else "single_scene_node"})
  Path(target_glb).parent.mkdir(parents=True,exist_ok=True)
  scene.export(target_glb)
  return {"operations_applied":applied,"components_modified":sorted({x["component_id"] for x in applied}),
-  "preservation":"Apenas transformações dos nós selecionados foram alteradas; vértices, faces, UVs e materiais originais foram mantidos."}
+  "preservation":"Somente a transformação do nó/ilha selecionada foi alterada. Ilhas conectadas foram separadas com submesh; UVs e visuais são copiados pelo Trimesh. Nós não selecionados permanecem inalterados."}
+
 def parse_answer(answer):
  text=str(answer).strip().strip(chr(96)).strip()
  if text.lower().startswith("json"): text=text[4:].strip()
