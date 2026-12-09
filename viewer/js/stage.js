@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addMeshColliders, addObjectColliders, removeColliders, boxSpec } from './physics.js';
+import { addMeshColliders, addObjectColliders, addConvexParts, removeColliders, boxSpec } from './physics.js';
 import { EYE_HEIGHT, makeHeightFn, buildTerrain, buildHills, buildSky, sunDirection, reliefWidthM } from './terrain.js';
 import { buildObject } from './library.js';
 import { rng } from './util.js';
@@ -53,7 +53,7 @@ export class Stage {
     this.objs = new Map();
     this.cols = { terrain: [], relief: [], external: [], walls: [] };
     this.pending = { terrain: false, relief: false, external: false, walls: false, objs: new Set() };
-    this.nodes = { sky: null, terrain: null, hills: null, external: null, square: null, treesPhoto: null };
+    this.nodes = { sky: null, terrain: null, hills: null, external: null, square: null, treesPhoto: null };\n    this.externalConvexParts = null;
     this.relief = null;                 // { group, visual, proxy, info }
     this.showColliders = false;
     this._tex = null;
@@ -112,7 +112,7 @@ export class Stage {
     this.sig.sky = null;
   }
 
-  setExternal(root) {
+  setExternal(root, convexParts = null) {
     if (this.nodes.external) { this.nodes.external.removeFromParent(); disposeTree(this.nodes.external); }
     removeColliders(this.rworld, this.cols.external);
     this.nodes.external = root;
@@ -399,7 +399,7 @@ export class Stage {
     }
     if (p.external) {
       removeColliders(this.rworld, this.cols.external);
-      if (this.nodes.external) this.cols.external = addMeshColliders(this.rworld, this.nodes.external);
+      if (this.nodes.external) this.cols.external = this.externalConvexParts\n        ? addConvexParts(this.rworld, this.nodes.external, this.externalConvexParts)\n        : addMeshColliders(this.rworld, this.nodes.external);
       p.external = false; touched = true;
     }
     if (p.walls) {
