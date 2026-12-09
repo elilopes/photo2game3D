@@ -781,3 +781,81 @@ Para correções locais, o VLM deve retornar `scale_component`, `translate_compo
 As operações locais alteram somente a transformação do nó selecionado na cena Trimesh. Não reescrevem vértices, faces, índices UV ou materiais do componente; os demais nós permanecem inalterados. A versão de origem é imutável e cada refinamento cria outro GLB versionado. A UI mostra o inventário e os componentes modificados.
 
 **Limite explícito:** o escopo de edição atual é o nó geométrico GLB e, quando existem, suas ilhas de faces desconectadas (connected components). Essas ilhas podem ser separadas com submesh e transformadas individualmente. Se uma porta, janela ou detalhe estiver topologicamente conectado ao restante da superfície dentro da mesma ilha, ainda não é isolado como região semântica de faces; nesse caso é necessária segmentação semântica/face-level antes de editar essa região. As operações globais antigas permanecem disponíveis apenas como escopo global separado, não podem ser misturadas com operações locais numa mesma revisão.
+
+
+
+## Geometry and visual processing modules
+
+The repository now includes seven focused processing modules, connected to the Flask API where applicable:
+
+- uv_mapping.py: UV inspection, deterministic planar/box UV generation, and normalization. It does not claim automatic seam-aware atlas packing.
+- texture_projection.py: calibrated camera projection to vertex colors and per-triangle barycentric baking into a UV atlas. Camera convention: +Z forward, top-left image origin, 4x4 world-to-camera and 3x3 intrinsics.
+- mask_editor.py: non-destructive raster mask painting, add/subtract/intersect/replace, dilation, erosion and feathering.
+- semantic_surface_segmentation.py: existing six-view face-ID/depth projection and connected face-region association.
+- mesh_repair.py: conservative vertex merge, degenerate/duplicate face removal, unreferenced vertex cleanup, optional hole filling and normal repair.
+- mesh_optimization.py: optional quadric decimation, voxel remeshing and LOD generation. Decimation depends on a compatible Trimesh simplification backend.
+- glb_validator.py: GLB header/reimport checks, finite geometry, face indices, UVs, node/mesh presence and material/texture reporting.
+
+### Processing API
+
+All endpoints require an existing project ID and accept multipart form data:
+
+- POST /api/processing/<project_id>/uv — field glb; optional method=auto|planar|box|preserve.
+- POST /api/processing/<project_id>/texture-bake — fields glb, image, world_to_camera (JSON 4x4), intrinsics (JSON 3x3), optional resolution (64–8192). Produces a GLB with a baked base-color texture on generated/preserved UVs.
+- POST /api/processing/<project_id>/texture-project — vertex-color projection alternative; this is not a UV atlas bake.
+- POST /api/processing/<project_id>/mask — field mask; optional operation=paint|combine|dilate|erode|feather, plus mask2, mode, points, radius and value as required.
+- POST /api/processing/<project_id>/repair — field glb; optional fill_holes=true|false.
+- POST /api/processing/<project_id>/optimize — field glb; optional target_faces.
+- POST /api/processing/<project_id>/validate-glb — field glb; optional strict=true|false; returns HTTP 422 when validation fails.
+- Semantic face-mask APIs remain under /api/hybrid/segmentation/...
+
+Outputs are stored under projects/<project_id>/processing/ and returned as project URLs. Source uploads are not overwritten. UV baking requires calibrated camera matrices; inaccurate calibration or mismatched image/mesh coordinates will produce incorrect projection. Multiple photographs can be baked sequentially, but view selection, exposure compensation, seam blending and automatic multi-camera calibration remain future improvements.
+
+### Current technical boundaries
+
+- UV generation currently offers planar and dominant-axis box projections. It is not a full seam-aware unwrap/packing solver.
+- UV atlas baking uses triangle rasterization and barycentric interpolation. Occluded geometry is rejected by the atlas-space depth buffer only where UVs overlap; it is not a substitute for a complete multi-camera visibility solution.
+- The mask editor backend provides editing primitives and an API. A fully interactive brush/overlay workflow in the 3D viewer is still a UI task.
+- Mesh repair is conservative. Hole filling can close intentional openings; inspect the report and candidate before approval.
+- Voxel remeshing can close gaps and remove thin details. Quadric decimation requires a compatible backend and is not silently replaced by a fake simplifier.
+- LOD generation can fail if the simplification backend is absent. This is reported as an error.
+- GLB validation checks structural and asset properties after reimport; it does not guarantee pixel-identical rendering across engines or prove Rapier collision behavior.
+- No SAM/SAM2, GroundingDINO, automatic camera calibration, or real-world reconstruction inference is introduced by these modules.
+
+## Módulos de processamento geométrico e visual
+
+O repositório agora contém sete módulos especializados, conectados à API Flask quando aplicável:
+
+- uv_mapping.py: inspeção, geração determinística de UVs planares/por caixa e normalização. Ainda não é um empacotador automático de ilhas com costuras inteligentes.
+- texture_projection.py: projeção calibrada para cores por vértice e bake por interpolação baricêntrica de triângulos em atlas UV. Convenção: câmera +Z para frente, origem da imagem no canto superior esquerdo, matriz world-to-camera 4x4 e intrínsecos 3x3.
+- mask_editor.py: pintura não destrutiva de máscaras, união/subtração/interseção/substituição, dilatação, erosão e suavização.
+- semantic_surface_segmentation.py: projeção existente de IDs/depth nas seis vistas e associação de regiões conectadas de faces.
+- mesh_repair.py: união conservadora de vértices, remoção de faces degeneradas/duplicadas, limpeza de vértices não referenciados, preenchimento opcional de buracos e correção de normais.
+- mesh_optimization.py: decimação quadric, remesh por voxel e geração de LOD. A decimação depende de backend compatível com a versão do Trimesh.
+- glb_validator.py: validação do cabeçalho GLB, reimportação, geometria finita, índices de faces, UVs, nós/malhas e relatório de materiais/texturas.
+
+### API de processamento
+
+Todos os endpoints exigem um ID de projeto existente e recebem dados multipart:
+
+- POST /api/processing/<project_id>/uv — campo glb; opcional method=auto|planar|box|preserve.
+- POST /api/processing/<project_id>/texture-bake — campos glb, image, world_to_camera (JSON 4x4), intrinsics (JSON 3x3), opcional resolution (64–8192). Gera GLB com textura base-color incorporada e UVs gerados/preservados.
+- POST /api/processing/<project_id>/texture-project — alternativa de projeção por cores de vértices; não é bake de atlas UV.
+- POST /api/processing/<project_id>/mask — campo mask; opcional operation=paint|combine|dilate|erode|feather, além de mask2, mode, points, radius e value, conforme a operação.
+- POST /api/processing/<project_id>/repair — campo glb; opcional fill_holes=true|false.
+- POST /api/processing/<project_id>/optimize — campo glb; opcional target_faces.
+- POST /api/processing/<project_id>/validate-glb — campo glb; opcional strict=true|false; retorna HTTP 422 quando a validação falha.
+- As APIs de segmentação semântica por faces continuam em /api/hybrid/segmentation/...
+
+Os resultados ficam em projects/<project_id>/processing/ e são retornados como URLs do projeto. Os arquivos de origem não são sobrescritos. O bake UV exige matrizes de câmera calibradas; calibração incorreta ou coordenadas incompatíveis entre imagem e malha produzem projeção incorreta. É possível executar vários bakes sequencialmente, mas seleção automática de câmeras, compensação de exposição, mistura de costuras e calibração multivista automática ainda são melhorias futuras.
+
+### Limites técnicos atuais
+
+- A geração UV oferece projeção planar e por eixos dominantes. Não é um algoritmo completo de unwrap/packing com otimização de costuras.
+- O bake UV usa rasterização de triângulos e interpolação baricêntrica. A rejeição de oclusão pelo depth buffer ocorre no espaço do atlas apenas quando UVs se sobrepõem; isso não substitui uma solução completa de visibilidade multivista.
+- O editor de máscaras possui primitivas e API de edição. Uma experiência totalmente interativa de pincel/overlay no viewer 3D ainda é uma tarefa de interface.
+- O reparo de malha é conservador. Preencher buracos pode fechar aberturas intencionais; inspecione o relatório e o candidato antes de aprovar.
+- Remesh por voxel pode fechar vãos e eliminar detalhes finos. Decimação quadric exige backend compatível e não é substituída silenciosamente por um simplificador fictício.
+- A geração de LOD pode falhar quando o backend de simplificação não está instalado. O erro é informado.
+- A validação GLB verifica estrutura e recursos após reimportação; não garante renderização pixel a pixel idêntica em todas as engines nem comprova o comportamento de colisão Rapier.
+- Estes módulos não integram SAM/SAM2, GroundingDINO, calibração automática de câmeras nem inferência real de reconstrução.
