@@ -230,7 +230,7 @@ def evaluate_visual(project_dir,category,images,reference=None,components=None):
    query_items.append({"text":prompt+" Categoria: "+category})
    query=t.from_list_format(query_items)
    answer,_=m.chat(t,query=query,history=None)
-   data=parse_answer(answer)
+   data=bind_component_targets(parse_answer(answer),components)
    return {"available":True,"status":"completed","provider":model_id,"provider_id":provider,
     "scores":data["scores"],"issues":data["issues"],"corrections":data["corrections"],
     "cross_view_consistency":data["cross_view_consistency"],"uncertainties":data["uncertainties"],
