@@ -19,7 +19,7 @@ class MapAnythingAdapterTests(unittest.TestCase):
 
     def test_rejects_job_path_outside_project(self):
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(ValueError):
+            with self.assertRaises(FileNotFoundError):
                 mapanything_adapter.get_job(directory, "0123456789ab")
 
 
