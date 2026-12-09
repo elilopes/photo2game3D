@@ -997,6 +997,105 @@ def hybrid_refine(pid, version):
         app.logger.exception("Refinamento híbrido falhou")
         return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
 
+@app.post("/api/hybrid/segmentation/<pid>/<version>/views")
+def hybrid_semantic_views(pid, version):
+    """Create six camera-aligned triangle-ID/depth maps for semantic mask projection."""
+    if not re.fullmatch(r"v[0-9]{13}", version): abort(400, "Versão inválida.")
+    folder = project_dir(pid); version_dir = folder / "hybrid" / version
+    glb = version_dir / "hybrid.glb"
+    if not glb.is_file(): abort(404, "GLB da versão não encontrado.")
+    try:
+        import semantic_surface_segmentation as semantic
+        result = semantic.build_face_id_views(glb, version_dir / "segmentation")
+        result["maps"] = {name: f"/projects/{pid}/hybrid/{version}/segmentation/{name}_face_ids.png"
+                          for name in semantic.VIEWS}
+        return jsonify(ok=True, result=result)
+    except (ValueError, TypeError) as exc: return jsonify(error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("Geração de mapas de faces falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
+@app.post("/api/hybrid/segmentation/<pid>/<version>/project")
+def hybrid_semantic_project(pid, version):
+    """Project six externally generated binary semantic masks onto visible triangle IDs."""
+    if not re.fullmatch(r"v[0-9]{13}", version): abort(400, "Versão inválida.")
+    folder = project_dir(pid); version_dir = folder / "hybrid" / version
+    manifest = version_dir / "segmentation" / "face_id_manifest.json"
+    if not manifest.is_file(): abort(409, "Gere primeiro os seis mapas de identificação de faces.")
+    try:
+        import semantic_surface_segmentation as semantic
+        label = (request.form.get("label") or "").strip()
+        masks = {}
+        mask_dir = version_dir / "segmentation" / "masks"
+        mask_dir.mkdir(parents=True, exist_ok=True)
+        for view in semantic.VIEWS:
+            upload = request.files.get("mask_" + view)
+            if upload is None or not upload.filename:
+                abort(400, "Envie uma máscara PNG para cada uma das seis vistas. Ausente: " + view)
+            upload.stream.seek(0, os.SEEK_END); size = upload.stream.tell(); upload.stream.seek(0)
+            if size > 12 * 1024 * 1024: abort(413, "Máscara excede 12 MB: " + view)
+            try:
+                image = Image.open(upload.stream).convert("L")
+            except Exception:
+                abort(400, "Máscara inválida: " + view)
+            expected = int(json.loads(manifest.read_text(encoding="utf-8"))["resolution"])
+            if image.size != (expected, expected):
+                abort(400, f"Máscara {view} deve ter {expected}x{expected} pixels.")
+            path = mask_dir / f"{view}.png"; image.save(path, "PNG"); masks[view] = path
+        result = semantic.project_semantic_masks(version_dir, label, masks,
+                    min_votes=int(request.form.get("min_votes", "1")))
+        return jsonify(ok=True, result=result)
+    except (ValueError, TypeError) as exc: return jsonify(error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("Projeção de máscaras semânticas falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
+@app.post("/api/hybrid/segmentation/<pid>/<version>/refine")
+def hybrid_semantic_refine(pid, version):
+    """Create a new immutable GLB revision by smoothly editing a face-level semantic region."""
+    if not re.fullmatch(r"v[0-9]{13}", version): abort(400, "Versão inválida.")
+    folder = project_dir(pid); source_dir = folder / "hybrid" / version
+    source_manifest = source_dir / "manifest.json"
+    regions_path = source_dir / "segmentation" / "semantic_regions.json"
+    if not source_manifest.is_file() or not regions_path.is_file():
+        abort(409, "Gere as máscaras e projete-as sobre a malha antes de editar.")
+    data = request.get_json(silent=True) or {}
+    try:
+        import semantic_surface_segmentation as semantic
+        regions = json.loads(regions_path.read_text(encoding="utf-8"))
+        region = next((item for item in regions.get("regions", [])
+                       if item.get("region_id") == data.get("region_id")), None)
+        if region is None: abort(404, "Região semântica não encontrada.")
+        target_dir = folder / "hybrid" / f"v{int(time.time() * 1000)}"
+        suffix = 1
+        while target_dir.exists():
+            target_dir = folder / "hybrid" / f"v{int(time.time() * 1000) + suffix}"; suffix += 1
+        target_dir.mkdir(parents=True, exist_ok=False)
+        result = semantic.refine_semantic_region(
+            source_dir / "hybrid.glb", target_dir / "hybrid.glb", region,
+            data.get("operation") or {}, int(data.get("falloff_rings", 3)))
+        source = json.loads(source_manifest.read_text(encoding="utf-8"))
+        refined = {**source, "version": target_dir.name, "refined_from": version,
+                   "hybrid_path": str(target_dir / "hybrid.glb"),
+                   "hybrid_url": f"/projects/{pid}/hybrid/{target_dir.name}/hybrid.glb",
+                   "review": None, "review_history": [],
+                   "approved_visual": False, "approved_at": None,
+                   "semantic_refinement": result,
+                   "semantic_region": {"region_id": region["region_id"], "label": region["label"],
+                                       "face_count": region["face_count"]},
+                   "note": "Revisão semântica imutável; exige nova renderização, avaliação e aprovação visual."}
+        (target_dir / "manifest.json").write_text(
+            json.dumps(refined, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(ok=True, result=refined)
+    except FileNotFoundError as exc: return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc: return jsonify(error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("Refinamento de região semântica falhou")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
 @app.post("/api/hybrid/approve/<pid>/<version>")
 def hybrid_approve(pid, version):
     folder = project_dir(pid)
