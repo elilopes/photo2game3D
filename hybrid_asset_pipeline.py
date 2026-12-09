@@ -363,6 +363,8 @@ def review_candidate(project_dir: str | Path, version: str, reference_image: Pat
                     if isinstance(current_visual, (int, float)) and isinstance(previous_visual, (int, float)) else None,
                 "previous_review_available": bool(previous_review),
             }
+    if reference_image is not None:
+        manifest["reference_path"] = str(reference_image)
     report = {
         "version": version, "mode": mode, "geometry": geometry, "rendering": render,
         "visual_critic": visual, "comparison": comparison, "approval_ready": approval_ready,
@@ -415,6 +417,7 @@ def refine_candidate(project_dir: str | Path, version: str, corrections: dict) -
     refined = {
         "version": version_id, "category": manifest.get("category", "unknown"),
         "refined_from": version, "created_at": time.time(),
+        "reference_path": manifest.get("reference_path"),
         "hybrid_url": f"/projects/{folder.name}/hybrid/{version_id}/hybrid.glb",
         "hybrid_path": str(target_dir / "hybrid.glb"),
         "procedural_url": manifest.get("procedural_url"),
