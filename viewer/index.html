@@ -195,6 +195,19 @@
       <label>Selecionar pasta local<input id="vggt-folder" class="ai-folder-input" type="file" webkitdirectory directory multiple></label>
       <button id="vggt-import" style="width:100%">Importar pasta</button><div id="vggt-info" class="muted"></div>
     </section>
+    <h3>Reconstrução métrica multivista</h3>
+    <section class="ai-model-card">
+      <div class="ai-model-title"><span>Meta MapAnything · Reconstrução de ambientes</span><span id="mapanything-check" class="ai-missing">○ Verificando</span></div>
+      <p>Reconstrói geometria métrica, pontos 3D, poses de câmera e confiança a partir de fotografias do mesmo ambiente. Gera um GLB candidato com superfícies coloridas por vista, sem substituir o cenário atual.</p>
+      <p id="mapanything-info" class="muted">Checkpoint padrão: facebook/map-anything-apache · licença Apache 2.0.</p>
+      <label class="ai-enable-row"><input type="checkbox" id="enable-mapanything" checked> Habilitar MapAnything</label>
+      <p class="ai-compute-warning">Requer ambiente Python separado com PyTorch e MapAnything. A inferência é pesada; GPU CUDA é recomendada. Sem GPU, poderá usar CPU com desempenho reduzido.</p>
+      <label>Fotografias do mesmo ambiente (2 a 30)
+        <input id="mapanything-photos" class="ai-folder-input" type="file" accept="image/*" multiple>
+      </label>
+      <button id="mapanything-generate" style="width:100%">Reconstruir ambiente com MapAnything</button>
+      <div id="mapanything-result" class="muted"></div>
+    </section>
     <h3>Construção de ambientes 3D</h3>
     <section class="ai-model-card">
       <div class="ai-model-title"><span>HunyuanWorld-1</span><span id="hunyuanworld1-check" class="ai-missing">○ Não reconhecido</span></div>
