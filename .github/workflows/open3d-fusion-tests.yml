@@ -3,6 +3,9 @@ name: Open3D fusion safety tests
 on:
   push:
     paths:
+      - "viewer/js/main.js"
+      - "viewer/index.html"
+      - "README.md"
       - "open3d_fusion.py"
       - "geometry_toolchain.py"
       - "open3d_geometry.py"
