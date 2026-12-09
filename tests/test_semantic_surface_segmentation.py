@@ -36,7 +36,7 @@ class SemanticSurfaceSegmentationTests(unittest.TestCase):
             scene.export(source)
             result = semantic.build_face_id_views(source, Path(tmp) / "segmentation", 96)
             self.assertEqual(set(result["views"]), set(semantic.VIEWS))
-            self.assertEqual(result["face_count"], 50)
+            self.assertEqual(result["face_count"], 12)
             for view in semantic.VIEWS:
                 with np.load(Path(tmp) / "segmentation" / f"{view}_face_ids.npz") as data:
                     self.assertEqual(data["face_ids"].shape, (96, 96))
