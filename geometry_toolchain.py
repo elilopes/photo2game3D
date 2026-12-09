@@ -220,7 +220,6 @@ def _write_meshlab_script(path: Path, target_triangles: int) -> None:
  <filter name="meshing_remove_null_faces"/>
  <filter name="meshing_remove_unreferenced_vertices"/>
  <filter name="meshing_repair_non_manifold_edges"/>
- <filter name="compute_normals_for_point_sets"/>
  <filter name="simplification_quadric_edge_collapse_decimation">
   <Param name="TargetFaceNum" value="{target_triangles}" type="RichInt"/>
   <Param name="TargetPerc" value="0" type="RichFloat"/>
@@ -232,8 +231,6 @@ def _write_meshlab_script(path: Path, target_triangles: int) -> None:
   <Param name="PreserveTopology" value="true" type="RichBool"/>
   <Param name="OptimalPlacement" value="true" type="RichBool"/>
   <Param name="QualityWeight" value="true" type="RichBool"/>
-  <Param name=" autoclean" value="true" type="RichBool"/>
-  <Param name=" pasangan" value="false" type="RichBool"/>
  </filter>
 </FilterScript>
 """, encoding="utf-8")
@@ -295,12 +292,12 @@ def sample_with_cloudcompare(source_path: str | Path, output_dir: str | Path,
     out.mkdir(parents=True, exist_ok=True)
     completed = subprocess.run(
         [binary, "-SILENT", "-O", str(source), "-SAMPLE_MESH", "POINTS", str(points),
-         "-C_EXPORT_FMT", "PLY", "-SAVE_CLOUDS", "FILE", str(out / "cloudcompare_sample.ply")],
+         "-C_EXPORT_FMT", "PLY", "-SAVE_CLOUDS"],
         cwd=str(out), capture_output=True, text=True,
         timeout=min(max(int(timeout), 10), MAX_TOOL_TIMEOUT), check=False,
     )
-    candidates = [out / "cloudcompare_sample.ply", *out.glob("*CLOUD*.ply"), *out.glob("*cloud*.ply")]
-    artifact = next((p for p in candidates if p.is_file() and p.stat().st_size > 0), None)
+    candidates = [*out.glob("*.ply")]
+    artifact = next((p for p in candidates if p.is_file() and p.stat().st_size > 0 and p.resolve() != source), None)
     if completed.returncode != 0 or artifact is None:
         raise RuntimeError("CloudCompare não gerou a nuvem amostrada: " +
                            (completed.stderr or completed.stdout)[-3000:])
