@@ -776,6 +776,11 @@ $('alicevision-generate')?.addEventListener('click', async () => {
         meshroomLog.target = '_blank'; meshroomLog.rel = 'noopener';
         meshroomLog.textContent = 'Consultar log Meshroom';
         meshroomLog.style.display = job.meshroom_log_url ? '' : 'none';
+        const meshroomWorkspace = document.createElement('a');
+        meshroomWorkspace.href = job.meshroom_workspace_url || '#';
+        meshroomWorkspace.download = 'meshroom_workspace.zip';
+        meshroomWorkspace.textContent = 'Baixar workspace completo (ZIP)';
+        meshroomWorkspace.style.display = job.meshroom_workspace_url ? '' : 'none';
         const preview = document.createElement('button');
         preview.type = 'button';
         preview.textContent = 'Visualizar no palco (sem colisão)';
@@ -791,7 +796,7 @@ $('alicevision-generate')?.addEventListener('click', async () => {
         clearPreview.addEventListener('click', clearMapAnythingPreview);
         target.replaceChildren(document.createTextNode('Meshroom concluído · '), glb,
           document.createTextNode(' · '), metadata, document.createTextNode(' · '), meshroomProject,
-          document.createTextNode(' · '), meshroomLog, document.createTextNode(' · '), preview,
+          document.createTextNode(' · '), meshroomLog, document.createTextNode(' · '), meshroomWorkspace, document.createTextNode(' · '), preview,
           document.createTextNode(' '), clearPreview);
         const report = job.report || {};
         const detail = document.createElement('p');
