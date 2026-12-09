@@ -493,8 +493,15 @@ def mapanything_reconstruct(pid):
     incoming.mkdir(parents=True, exist_ok=False)
     saved = []
     try:
+        total_upload_bytes = 0
         for index, upload in enumerate(uploads, start=1):
             try:
+                upload.stream.seek(0, os.SEEK_END)
+                upload_bytes = upload.stream.tell()
+                upload.stream.seek(0)
+                total_upload_bytes += upload_bytes
+                if upload_bytes > 50 * 1024 * 1024 or total_upload_bytes > 500 * 1024 * 1024:
+                    raise ValueError("Limite de upload excedido (50 MB por foto e 500 MB por tarefa).")
                 image = ImageOps.exif_transpose(Image.open(upload.stream)).convert("RGB")
                 if image.width < 64 or image.height < 64:
                     raise ValueError("Imagem muito pequena.")
