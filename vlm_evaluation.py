@@ -37,7 +37,7 @@ def save_config(d,data):
  return {**stored,**selected_config}
 def registry(d=None):
  c=get_config(d) if d else {}
- return {"providers":[{"id":k,**v,"selected":k==c.get("provider_id")} for k,v in PROVIDERS.items()],"selected":c.get("provider_id","qwen_vl_chat"),"mode":c.get("mode","vlm"),"config":{k:c.get(k,"") for k in ("endpoint","model","local_model_path")},"secret_policy":"Chaves somente em PHOTO2GAME_VLM_API_KEY ou PHOTO2GAME_VISION_API_KEY; nunca salvas no projeto."}
+ return {"providers":[{"id":k,**v,"selected":k==c.get("provider_id")} for k,v in PROVIDERS.items()],"selected":c.get("provider_id","qwen_vl_chat"),"mode":c.get("mode","vlm"),"config":{k:c.get(k,"") for k in ("endpoint","model","local_model_path")},"provider_configs":c.get("providers",{}),"secret_policy":"Chaves somente em PHOTO2GAME_VLM_API_KEY ou PHOTO2GAME_VISION_API_KEY; nunca salvas no projeto."}
 def geometry_metrics(path):
  try:
   scene=trimesh.load(str(path),force="scene",process=False); meshes=[g for g in scene.geometry.values() if isinstance(g,trimesh.Trimesh) and len(g.faces)]
