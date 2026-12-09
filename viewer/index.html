@@ -261,6 +261,17 @@
   <strong>Segmentação semântica de superfícies contínuas</strong>
   <p>Gera mapas de IDs de triângulos e profundidade nas seis câmeras. Produza uma máscara binária por vista com SAM/SAM2, Grounded-SAM ou anotação manual: branco identifica a região; preto é o restante. Cada máscara deve manter exatamente o enquadramento e os pixels do mapa de IDs.</p>
   <button id="semantic-build-views" style="width:100%">Gerar mapas de faces das seis câmeras</button>
+ <div class="mask-editor-toolbar">
+  <label>Modo do editor <select id="mask-edit-mode"><option value="select">Selecionar faces</option><option value="paint">Pintar região</option><option value="erase">Apagar região</option></select></label>
+  <label>Raio do pincel (pixels) <input id="mask-brush-size" type="range" min="4" max="80" value="24"></label>
+  <div class="ai-model-actions"><button id="mask-editor-toggle" type="button">Ativar seleção 3D</button><button id="mask-editor-clear" type="button">Limpar seleção</button></div>
+  <div class="ai-model-actions"><button id="mask-contour-expand" type="button">Expandir contorno</button><button id="mask-contour-contract" type="button">Contrair contorno</button></div>
+  <p id="mask-editor-status" class="muted">Ative o editor e clique nas faces da geometria. Shift+clique adiciona; Alt+clique remove.</p>
+ </div>
+ <label>Comando de texto (ex.: “selecione a porta”, “janelas”, “telhado”) <input id="mask-text-prompt" maxlength="160" placeholder="Descreva a parte do elemento 3D"></label>
+ <button id="mask-text-select" style="width:100%">Localizar parte com GroundingDINO + SAM2</button>
+ <div id="mask-text-status" class="muted">Requer GroundingDINO e SAM2 configurados no servidor. A seleção automática pode ser corrigida manualmente.</div>
+
   <div id="semantic-views-result" class="muted"></div>
   <label>Nome semântico da região <input id="semantic-label" type="text" value="porta" maxlength="100"></label>
   <label>Votos mínimos entre câmeras <input id="semantic-min-votes" type="number" min="1" max="6" value="1"></label>
