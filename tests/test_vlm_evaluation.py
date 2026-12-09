@@ -93,6 +93,35 @@ class VLMProviderTests(unittest.TestCase):
             self.assertEqual(loaded.geometry["door_mesh"].visual.material.name, "wood")
             self.assertEqual(loaded.geometry["wall_mesh"].visual.material.name, "stone")
 
+    def test_semantic_refinement_can_isolate_disconnected_island_inside_one_mesh_node(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "combined.glb"
+            target = Path(tmp) / "island_refined.glb"
+            left = trimesh.creation.box(extents=(1, 1, 1))
+            right = trimesh.creation.box(extents=(1, 1, 1))
+            right.apply_translation([3, 0, 0])
+            combined = trimesh.util.concatenate([left, right])
+            combined.visual.face_colors = [130, 90, 50, 255]
+            combined.visual.material = trimesh.visual.material.PBRMaterial(name="shared_material")
+            scene = trimesh.Scene()
+            scene.add_geometry(combined, node_name="merged_building_parts", geom_name="merged_mesh")
+            scene.export(source)
+            inventory = vlm.component_inventory(source)
+            self.assertEqual(len(inventory), 2)
+            selected = inventory[1]
+            self.assertIsNotNone(selected["component_index"])
+            vlm.apply_semantic_operations(source, target, [{
+                "operation": "translate_component", "axis": "x", "amount": 0.2,
+                "component_id": selected["component_id"], "target_node": selected["target_node"],
+                "target_geometry": selected["target_geometry"]
+            }], inventory)
+            refined = trimesh.load(target, force="scene", process=False)
+            self.assertGreaterEqual(len(refined.graph.nodes_geometry), 2)
+            self.assertTrue(any(getattr(g.visual.material, "name", None) == "shared_material"
+                                for g in refined.geometry.values()))
+            self.assertEqual(len(trimesh.load(source, force="scene", process=False).geometry["merged_mesh"].faces),
+                             len(combined.faces))
+
     def test_vlm_component_references_are_verified_against_inventory(self):
         inventory = [{"component_id": "node:door", "target_node": "door", "target_geometry": "door_geo"}]
         data = {"corrections": [
