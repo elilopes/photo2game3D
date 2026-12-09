@@ -870,12 +870,15 @@ $('geometry-fusion-run')?.addEventListener('click', async () => {
     target.replaceChildren(document.createTextNode('Fusão concluída · '), glb,
       document.createTextNode(' · '), metadata, document.createTextNode(' · '), preview);
     const alignment = result.alignment || {}, fusion = result.fusion || {};
+    const validation = result.mesh_validation || {}, metrics = validation.metrics || {};
     const detail = document.createElement('p');
     detail.textContent = 'ICP fitness: ' + Number(alignment.icp_fitness || 0).toFixed(3) +
       ' · RMSE: ' + Number(alignment.icp_inlier_rmse || 0).toFixed(4) +
       ' · ' + Number(fusion.vertices || 0).toLocaleString() + ' vértices · ' +
-      Number(fusion.triangles || 0).toLocaleString() + ' triângulos. ' +
-      'A escala foi estimada; valide o resultado antes de substituir a cena.';
+      Number(fusion.triangles || 0).toLocaleString() + ' triângulos · ' +
+      (metrics.watertight ? 'malha fechada' : 'malha aberta') + ' · ' +
+      (validation.valid_for_physics ? 'volume validado estruturalmente' : 'não validada como volume físico') +
+      '. A escala foi estimada; revise o relatório antes de usar na física.';
     target.appendChild(detail);
   } catch (error) {
     target.textContent = 'Fusão Open3D não concluída: ' + error.message;
@@ -939,6 +942,9 @@ $('geometry-validate-run')?.addEventListener('click', async () => {
       const line = document.createElement('p'); line.textContent = 'Aviso: ' + warning; target.appendChild(line);
     }
     for (const artifact of result.artifacts || []) {
+      if (artifact.engine === 'CloudCompare') {
+        $('geometry-pcl-path').value = 'geometry/validation/' + artifact.artifact_file;
+      }
       const line = document.createElement('p');
       const link = document.createElement('a'); link.href = artifact.url; link.target = '_blank';
       link.rel = 'noopener'; link.textContent = artifact.engine + ': ' + artifact.artifact_file;
