@@ -608,6 +608,8 @@ def fuse_project_candidates(pid):
             map_mesh, alice_mesh, folder / "geometry" / "fusion",
             voxel_size=voxel_size, target_triangles=target_triangles,
         )
+        fused_path = folder / "geometry" / "fusion" / result["artifact_file"]
+        result["mesh_validation"] = geometry_toolchain.validate_mesh_file(fused_path)
         result["url"] = f"/projects/{pid}/geometry/fusion/{result['artifact_file']}"
         meta_path = folder / "meta.json"
         if meta_path.is_file():
