@@ -134,7 +134,10 @@ def build_face_id_views(glb_path: str | Path, output_dir: str | Path,
         Image.fromarray(encoded, mode="RGB").save(output / f"{name}_face_ids.png")
         views[name] = {"face_id_map": f"{name}_face_ids.png",
                        "mask_size": [resolution, resolution],
-                       "visible_pixels": int(np.count_nonzero(face_ids))}
+                       "visible_pixels": int(np.count_nonzero(face_ids)),
+                       "camera": {key: np.asarray(value).tolist() if isinstance(value, np.ndarray)
+                                  else float(value) if isinstance(value, (int, float, np.number))
+                                  else value for key, value in camera.items()}}
     manifest = {"schema": "photo2game3d.semantic_surface.v1", "resolution": resolution,
                 "views": views, "face_records": records, "face_count": len(records),
                 "glb": str(glb_path), "projection": "perspective_camera_triangle_id_depth_buffer"}
