@@ -89,14 +89,46 @@ def evaluate_visual(project_dir,category,images,reference=None):
  try:
   endpoint=c.get("endpoint") or os.getenv("PHOTO2GAME_VLM_API_URL") or os.getenv("PHOTO2GAME_VISION_API_URL",""); model=c.get("model") or os.getenv("PHOTO2GAME_VLM_MODEL") or os.getenv("PHOTO2GAME_VISION_MODEL",""); key=os.getenv("PHOTO2GAME_VLM_API_KEY") or os.getenv("PHOTO2GAME_VISION_API_KEY","")
   if provider=="moondream2" and not endpoint:
-   from PIL import Image
+   from PIL import Image, ImageDraw
    from transformers import AutoModelForCausalLM,AutoTokenizer
    model_id=c.get("local_model_path") or model or PROVIDERS[provider]["default_model"]; cache="moondream:"+model_id
    if cache not in CACHE: CACHE[cache]=(AutoModelForCausalLM.from_pretrained(model_id,trust_remote_code=True,device_map=os.getenv("PHOTO2GAME_VLM_DEVICE","auto")),AutoTokenizer.from_pretrained(model_id,trust_remote_code=True))
-   m,t=CACHE[cache]; analyses=[]
-   for p in images:
-    with Image.open(p) as im: analyses.append({"view":Path(p).stem,"analysis":m.answer_question(im.convert("RGB"),prompt,t)})
-   return {"available":False,"status":"descriptions_only","scores":None,"provider":model_id,"view_analyses":analyses,"note":"Moondream2 descreveu cada vista; não foi atribuído score consolidado não calibrado."}
+   m,t=CACHE[cache]
+   # Build a labeled contact sheet so the compact local model can compare all six views in one call.
+   tile=(384,384); sheet=Image.new("RGB",(tile[0]*3,tile[1]*2),(28,30,34)); draw=ImageDraw.Draw(sheet)
+   for index,p in enumerate(images):
+    with Image.open(p) as im:
+     im=im.convert("RGB"); im.thumbnail((tile[0]-12,tile[1]-38))
+     x=(index%3)*tile[0]+(tile[0]-im.width)//2; y=(index//3)*tile[1]+28
+     sheet.paste(im,(x,y)); draw.text(((index%3)*tile[0]+8,(index//3)*tile[1]+7),Path(p).stem,fill=(255,255,255))
+   if reference and Path(reference).is_file():
+    with Image.open(reference) as ref:
+     ref=ref.convert("RGB"); ref.thumbnail((tile[0]-12,tile[1]-38))
+     x=(tile[0]-ref.width)//2; y=tile[1]+28; sheet.paste(ref,(x,y)); draw.text((8,tile[1]+7),"reference",fill=(255,255,255))
+   answer=m.answer_question(sheet,prompt,t)
+   data=parse_answer(answer)
+   return {"available":True,"status":"completed","provider":model_id,"provider_id":provider,
+    "scores":data["scores"],"issues":data["issues"],"corrections":data["corrections"],
+    "cross_view_consistency":data["cross_view_consistency"],"uncertainties":data["uncertainties"],
+    "confidence":data.get("confidence"),"raw":data,"input":"six_view_contact_sheet",
+    "note":"Scores foram produzidos pelo VLM local; ainda não são métricas calibradas."}
+  if provider=="qwen_vl_chat" and not endpoint:
+   from transformers import AutoModelForCausalLM,AutoTokenizer
+   model_id=c.get("local_model_path") or model or PROVIDERS[provider]["default_model"]; cache="qwen:"+model_id
+   if cache not in CACHE:
+    CACHE[cache]=(AutoModelForCausalLM.from_pretrained(model_id,trust_remote_code=True,device_map=os.getenv("PHOTO2GAME_VLM_DEVICE","auto"),torch_dtype="auto"),AutoTokenizer.from_pretrained(model_id,trust_remote_code=True))
+   m,t=CACHE[cache]
+   query_items=[{"image":str(p)} for p in images]
+   if reference and Path(reference).is_file(): query_items.append({"image":str(reference)})
+   query_items.append({"text":prompt+" Categoria: "+category})
+   query=t.from_list_format(query_items)
+   answer,_=m.chat(t,query=query,history=None)
+   data=parse_answer(answer)
+   return {"available":True,"status":"completed","provider":model_id,"provider_id":provider,
+    "scores":data["scores"],"issues":data["issues"],"corrections":data["corrections"],
+    "cross_view_consistency":data["cross_view_consistency"],"uncertainties":data["uncertainties"],
+    "confidence":data.get("confidence"),"raw":data,"input":"six_views"}
+
   if not endpoint or not model: return {"available":False,"status":"not_configured","scores":None,"note":"Configure endpoint/modelo; chave em PHOTO2GAME_VLM_API_KEY. Moondream local requer local_model_path."}
   content=[{"type":"text","text":prompt+" Categoria: "+category}]
   for p in images:
