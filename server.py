@@ -41,6 +41,7 @@ import reconstruction_pipeline
 import model_comparator
 import world_models
 import open3d_geometry
+import mapanything_adapter
 import ai_model_settings
 
 # No Windows o registro às vezes devolve text/plain para .js e o navegador recusa os módulos.
@@ -166,6 +167,9 @@ def dependencies_status():
     package("Hugging Face Hub", "huggingface_hub", False, "Download automático dos pesos")
     package("Requests", "requests", False, "Integração com serviços Image-to-3D remotos")
     package("Open3D", "open3d", False, "Limpeza geométrica e geração opcional de proxy de colisão")
+    map_status = mapanything_adapter.status()
+    checks.append({"name": "MapAnything (ambiente isolado)", "available": map_status["available"],
+                   "required": False, "detail": map_status["detail"]})
 
     git_path = shutil.which("git")
     checks.append({"name": "Git", "available": bool(git_path), "required": False,
@@ -208,6 +212,7 @@ def status():
                    ai=ai_reconstruction.status(),
                    image_to_3d=image_to_3d.status(),
                    geometry={"open3d": open3d_geometry.status()},
+                   mapanything=mapanything_adapter.status(),
                    converter=converter_command(ROOT, ROOT) is not None,
                    enhance=photo_enhance.available_enhancements())
 
@@ -466,6 +471,77 @@ def process_project_geometry(pid):
     except Exception as exc:
         app.logger.exception("Processamento Open3D falhou")
         return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+
+
+@app.get("/api/mapanything/status")
+def mapanything_status():
+    result = mapanything_adapter.status()
+    result["enabled"] = ai_model_settings.is_enabled("mapanything")
+    return jsonify(result)
+
+
+@app.post("/api/mapanything/reconstruct/<pid>")
+def mapanything_reconstruct(pid):
+    """Queue a MapAnything metric reconstruction from 2-30 photos of one scene."""
+    folder = project_dir(pid)
+    if not ai_model_settings.is_enabled("mapanything"):
+        abort(400, "MapAnything está desativado em Gerenciar IA.")
+    uploads = request.files.getlist("images")
+    if len(uploads) < 2 or len(uploads) > 30:
+        abort(400, "Envie de 2 a 30 fotografias do mesmo ambiente.")
+    incoming = folder / "mapanything" / ("incoming_" + uuid.uuid4().hex[:12])
+    incoming.mkdir(parents=True, exist_ok=False)
+    saved = []
+    try:
+        for index, upload in enumerate(uploads, start=1):
+            try:
+                image = ImageOps.exif_transpose(Image.open(upload.stream)).convert("RGB")
+                if image.width < 64 or image.height < 64:
+                    raise ValueError("Imagem muito pequena.")
+                image.thumbnail((4096, 4096))
+                target = incoming / f"view_{index:03d}.jpg"
+                image.save(target, format="JPEG", quality=94, optimize=True)
+                saved.append(target)
+            except Exception as exc:
+                raise ValueError(f"Fotografia {index} inválida: {exc}") from exc
+        result = mapanything_adapter.start_job(pid, folder, saved)
+        return jsonify(ok=True, engine="MapAnything", **result), 202
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except (ValueError, TypeError) as exc:
+        return jsonify(error=str(exc)), 400
+    except RuntimeError as exc:
+        return jsonify(error=str(exc)), 503
+    except Exception as exc:
+        app.logger.exception("Falha ao iniciar MapAnything")
+        return jsonify(error=f"{type(exc).__name__}: {exc}"), 500
+    finally:
+        shutil.rmtree(incoming, ignore_errors=True)
+
+
+@app.get("/api/mapanything/jobs/<pid>/<job_id>")
+def mapanything_job_status(pid, job_id):
+    folder = project_dir(pid)
+    try:
+        result = mapanything_adapter.get_job(folder, job_id)
+        if result.get("status") == "completed":
+            meta_path = folder / "meta.json"
+            if meta_path.is_file():
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                jobs = meta.setdefault("mapanything_reconstructions", [])
+                if not any(item.get("job_id") == job_id for item in jobs):
+                    jobs.append({
+                        "job_id": job_id, "engine": "MapAnything",
+                        "artifact_url": result.get("artifact_url"),
+                        "metadata_url": result.get("metadata_url"),
+                        "report": result.get("report"),
+                    })
+                    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return jsonify(result)
+    except FileNotFoundError as exc:
+        return jsonify(error=str(exc)), 404
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
 
 @app.post("/api/reconstruct/multiview/<pid>")
