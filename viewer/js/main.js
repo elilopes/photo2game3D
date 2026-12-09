@@ -291,6 +291,7 @@ async function openProject(id) {
   } catch (error) { console.warn('Malha híbrida aprovada não carregada:', error); }
   const approvedGeometryLoaded = await loadApprovedRapierGeometry(id).catch(error => { console.warn('Geometria Rapier aprovada não carregada:', error); return false; });
   replaceUrl(id);
+  refreshHybridVlmConfig();
   setStatus(`Projeto ${id} aberto · ${S.objects.length} objetos` + (hybridVisualLoaded ? ' · malha híbrida visual aprovada ativa' : '') + (approvedGeometryLoaded ? ' · geometria Rapier aprovada ativa' : ''));
 }
 
