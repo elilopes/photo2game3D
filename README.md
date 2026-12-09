@@ -87,6 +87,68 @@ Colour masks, in HSV space: green covers hue 65–170° with saturation above 0.
 
 ---
 
+
+### Multi-view semantic surface segmentation and localized mesh editing
+
+Photo2Game3D now includes face-level semantic surface segmentation for details that are part of a continuous mesh, such as a door or window modeled in the same geometry as a wall. The workflow projects image masks onto triangle IDs rendered from six deterministic perspective cameras, groups the selected faces into connected regions, and applies a localized deformation without splitting the surface into a separate mesh piece.
+
+#### Workflow
+
+1. Open a hybrid asset version in the viewer and generate the six face-ID views.
+2. For each view, create a binary PNG semantic mask with SAM, SAM 2, Grounded-SAM, or a manual annotation tool. White (pixel value 128–255) marks the target; black marks everything else.
+3. Keep each mask aligned pixel-for-pixel with its corresponding face-ID image. The required resolution is **768 × 768**. Do not crop, resize, rotate, or change the camera framing after generating the face-ID views.
+4. Upload the six masks and enter a semantic label such as `door`, `window`, or `roof`.
+5. Set the minimum number of camera votes, inspect the connected regions returned by the projection, select a region, and apply a local scale, translation, or rotation.
+6. Review the new immutable GLB version, render it again, and run the visual evaluation before approving it.
+
+The six views are `front`, `back`, `left`, `right`, `top`, and `front_three_quarter`. Each view produces a PNG face-ID image and a compressed NPZ containing the per-pixel triangle IDs and depth buffer. The face-ID PNG encodes the 24-bit triangle ID in its RGB channels; black is the background.
+
+#### API
+
+- `POST /api/hybrid/segmentation/<project_id>/<version>/views`: builds the six camera-aligned face-ID/depth maps and the face manifest.
+- `POST /api/hybrid/segmentation/<project_id>/<version>/project`: accepts multipart form data with `label`, `min_votes`, and six PNG files: `mask_front`, `mask_back`, `mask_left`, `mask_right`, `mask_top`, and `mask_front_three_quarter`.
+- `POST /api/hybrid/segmentation/<project_id>/<version>/refine`: accepts JSON with `region_id`, `operation`, and optional `falloff_rings`.
+
+Example refinement payloads:
+
+```json
+{
+  "region_id": "region_001",
+  "operation": { "operation": "scale", "axis": "x", "factor": 1.05 },
+  "falloff_rings": 3
+}
+```
+
+For translation, use `"operation": "translate"` and `"amount"` (−0.25 to 0.25). For rotation, use `"operation": "rotate"` and `"angle_degrees"` (−15° to 15°). Scale factors are limited to 0.8–1.2. The axis can be `x`, `y`, `z`, or `all`.
+
+#### Geometry and preservation
+
+- A CPU triangle-ID rasterizer uses perspective projection and a depth buffer to map visible pixels to the front-most triangle.
+- Mask evidence is accumulated by face across the submitted camera views. `min_votes` controls how many distinct views must select a face (1–6).
+- Selected faces are grouped by mesh node, geometry, and face adjacency. A continuous surface can therefore yield one or more connected semantic regions.
+- Local editing works on a copy of the source mesh. It preserves face indices and topology, UV coordinates, PBR material data, and per-face colors. The source GLB is not overwritten.
+- Boundary vertices receive zero displacement; a smooth falloff over 1–12 vertex-adjacency rings transitions the deformation into the selected region. The edit does not cut a hole or create a separate door/window mesh.
+- Each edit creates a new hybrid version. It must be rendered and reviewed again; visual approval remains separate from Rapier collider generation and physical approval.
+
+#### Requirements and limitations
+
+- The mask generator is **not bundled or run automatically** by this feature. SAM/SAM 2, Grounded-SAM, or a human annotator must produce the six aligned PNG masks.
+- Only faces visible in at least one camera and selected by its mask can be identified. Hidden or unobserved surfaces are not inferred.
+- The face-ID pipeline currently limits the source mesh to 300,000 faces per run.
+- The smooth falloff is a mesh-vertex deformation, not a physical deformation solver. Large edits can introduce self-intersections and require visual inspection.
+- A successful unit test does not establish that a real-world reconstruction has been visually or physically validated. Inspect the output GLB and test Rapier colliders separately.
+
+#### Automated validation
+
+The GitHub Actions reconstruction validation workflow passed with **40 Python tests**, including tests for six-view face-ID buffers, mask-to-face projection, connected-region creation, and localized editing with topology, UV, and material preservation. JavaScript syntax and Python compilation checks also passed. This CI result is not a substitute for an end-to-end test on a real reconstructed scene.
+
+Related implementation: `semantic_surface_segmentation.py`, `server.py`, `viewer/index.html`, `viewer/js/main.js`, and `tests/test_semantic_surface_segmentation.py`.
+
+### Semantic component-level refinement
+
+The VLM review also receives an inventory of GLB geometry nodes and their bounds, dimensions, face/vertex counts, visual type, UV availability, and node/geometry identifiers. Component-scoped corrections must reference a validated `component_id`, `target_node`, and `target_geometry`. Supported local operations include component scale, translation, and rotation. Disconnected face islands can be isolated within a node; connected semantic regions on a continuous surface are handled by the face-level workflow described above. Each refinement is versioned and requires a new review.
+
+
 ## Português
 
 ### Pipeline híbrido de ativos 3D
@@ -120,15 +182,23 @@ O módulo `semantic_surface_segmentation.py` permite localizar portas, janelas, 
 - `POST /api/hybrid/segmentation/<pid>/<version>/project`: recebe `label`, `min_votes` e `mask_front`, `mask_back`, `mask_left`, `mask_right`, `mask_top`, `mask_front_three_quarter` (PNG).
 - `POST /api/hybrid/segmentation/<pid>/<version>/refine`: recebe `region_id`, `operation`, `falloff_rings` e cria uma nova versão GLB.
 
-### Garantias e limites
+### Detalhes técnicos, preservação e limites
 
-- O ID-buffer associa pixels visíveis a triângulos específicos, com profundidade para resolver oclusão entre faces.
-- Máscaras de câmeras diferentes são combinadas por voto; a evidência de cada vista fica registrada em `semantic_regions.json`.
-- A edição opera nos vértices da malha original, sem separar a região em outra peça. Vértices na borda recebem peso zero e os vértices internos recebem uma transição suave por anéis de adjacência. Isso mantém a continuidade geométrica sem abrir uma costura na seleção.
+- O rasterizador CPU usa projeção em perspectiva e depth buffer para associar cada pixel visível ao triângulo mais próximo. O ID-buffer PNG codifica o ID de face em 24 bits RGB; o arquivo NPZ guarda os IDs por pixel e a profundidade.
+- As seis vistas são `front`, `back`, `left`, `right`, `top` e `front_three_quarter`. Cada máscara deve ser PNG de exatamente 768×768 pixels, alinhada ao mapa de IDs correspondente. Não recorte, redimensione ou altere o enquadramento depois de gerar os mapas.
+- O valor branco (128–255) seleciona a região; preto é o restante. `min_votes` define quantas vistas distintas precisam selecionar uma face (1–6). A evidência de cada câmera fica em `semantic_regions.json`.
+- As faces selecionadas são agrupadas por nó, geometria e adjacência de faces. Uma superfície contínua pode produzir uma ou mais regiões conectadas.
+- A edição opera em uma cópia da malha, sem cortar a superfície ou criar uma peça separada. Vértices na borda recebem deslocamento zero; a transição suave é distribuída por 1–12 anéis de adjacência.
 - Topologia, índices de faces, UVs, materiais PBR e cores por face são preservados no novo GLB. A versão fonte não é modificada.
-- Faces ocultas não são inferidas. Uma região que não aparece em nenhuma máscara não pode ser localizada. O sistema recebe máscaras prontas; ele não instala nem executa automaticamente SAM/SAM2 ou Grounded-SAM.
-- A suavização por anéis é uma transição discreta na malha, não um solver de deformação física. Alterações grandes podem causar auto-interseções e exigem inspeção.
-- A aprovação visual continua separada da aprovação física/Rapier.
+- Escala: fator de 0,8 a 1,2. Translação: −0,25 a 0,25 unidades. Rotação: −15° a 15°. Eixos aceitos: X, Y, Z ou todos.
+- O pipeline de ID-buffer limita a malha de origem a 300.000 faces por execução.
+- Faces ocultas não são inferidas. O sistema recebe máscaras prontas; ele não instala nem executa automaticamente SAM/SAM2 ou Grounded-SAM.
+- A suavização por anéis é uma deformação de vértices, não um solver físico. Alterações grandes podem causar auto-interseções e exigem inspeção visual.
+- Cada refinamento cria uma nova versão híbrida e exige nova renderização e avaliação. A aprovação visual continua separada da aprovação física/Rapier.
+
+### Testes automatizados
+
+O workflow de validação do GitHub Actions passou com 40 testes Python, incluindo geração dos mapas de seis câmeras, projeção das máscaras nas faces, agrupamento de regiões conectadas e edição localizada com preservação de topologia, UVs e materiais. Também passaram a compilação Python e a verificação sintática do JavaScript. Esses testes não substituem a inspeção visual e física de uma reconstrução real.
 
 ## Como rodar
 
