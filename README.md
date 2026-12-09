@@ -608,3 +608,22 @@ O processamento Meshroom já é executado pelo Photo2Game3D em modo batch. Esta 
 
 O comando batch segue a CLI oficial: `meshroom_batch --pipeline photogrammetry --input <pasta> --output <saída> --save <projeto.mg> --forceCompute`. Consulte a documentação de [meshroom_batch](https://meshroom-manual.readthedocs.io/en/latest/command-line/batch.html) e [instalação do Meshroom](https://meshroom-manual.readthedocs.io/en/latest/getting-started/install/index.html).
 
+
+
+## Decomposição convexa e integração controlada com Rapier
+
+A etapa de colisão usa **CoACD** como dependência opcional para decompor uma malha em hulls convexos. Instale no mesmo ambiente Python do servidor:
+
+```bash
+pip install coacd
+```
+
+O GLB visual não é simplificado nem sobrescrito. A decomposição grava `geometry/rapier/colliders_rapier.json` (vértices dos hulls no espaço local da cena GLB) e `colliders_preview.glb` para inspeção. Limites: 64 hulls, 256 vértices por hull, 8.192 vértices totais e 1,5 milhão de triângulos na origem.
+
+- `POST /api/geometry/rapier/decompose/<project_id>`: gera candidato CoACD.
+- `POST /api/geometry/rapier/approve/<project_id>`: registra aprovação explícita; requer `approved: true` e candidato correspondente.
+- `GET /api/geometry/rapier/approved/<project_id>`: retorna o manifesto aprovado.
+
+No viewer, gere o candidato, inspecione a prévia e marque a confirmação antes de **Aprovar e integrar na cena principal**. O viewer carrega a malha visual original e cria colliders convexos estáticos com `Rapier.ColliderDesc.convexHull`. Ao reabrir o projeto, um manifesto aprovado é reaplicado automaticamente. A exportação da cena leva a malha visual; colliders são dados físicos runtime e não são exportados como geometria visível.
+
+**Limites:** CoACD é uma aproximação e pode preencher cavidades ou lacunas pequenas. A aprovação é uma ação manual, não uma certificação automática de fidelidade física. A decomposição não corrige escala arbitrária de SfM nem recupera áreas não observadas. O CI valida parâmetros, status e sintaxe, mas não executa CoACD real nem mede estabilidade/performance do Rapier em dispositivo-alvo.
