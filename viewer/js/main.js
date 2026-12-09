@@ -912,6 +912,7 @@ async function refreshGeometryToolchainStatus() {
 }
 
 $('geometry-tools-refresh')?.addEventListener('click', refreshGeometryToolchainStatus);
+refreshGeometryToolchainStatus();
 $('geometry-validate-run')?.addEventListener('click', async () => {
   const target = $('geometry-validation-result');
   const button = $('geometry-validate-run');
